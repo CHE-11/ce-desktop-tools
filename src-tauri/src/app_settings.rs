@@ -1213,6 +1213,7 @@ mod tests {
             find: "\\s+$".into(),
             replace: String::new(),
             case_insensitive: false,
+            purpose: "Trim trailing whitespace".into(),
         });
         next.theme = "nord".into();
         next.color_mode = "light".into();

@@ -1,12 +1,11 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ClipCleaner as ClipCleanerSettings, ClipCleanerPreview, ClipRule } from "../../../../types/clipboard";
 import { clipboardCleanerPreview, clipboardCleanerSave, clipboardCleanerState } from "../../lib/clipboard-client";
+import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/message";
 import { useSettingsSection } from "../../lib/use-settings-section";
 import { Button } from "../Button";
-import { Switch } from "../Switch";
-
 const FIELD = "h-8 min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 font-mono text-sm text-zinc-100 outline-none focus:border-sky-500";
 
 function settingsOf(settings: ClipCleanerSettings) {
@@ -20,6 +19,7 @@ function newRule(): ClipRule {
     find: "",
     replace: "",
     caseInsensitive: false,
+    purpose: "",
   };
 }
 
@@ -86,13 +86,24 @@ export function ClipCleaner() {
             Each new copy is rewritten before it is saved. Rules run from top to bottom. Use <span id="clip-cleaner-group-token" className="font-mono text-zinc-200">$1</span> for the first capture group and <span id="clip-cleaner-dollar-token" className="font-mono text-zinc-200">$$</span> for a dollar sign.
           </p>
         </div>
-        <Switch
-          id="clip-cleaner-enabled"
-          label="Clean copies automatically"
-          checked={settings?.enabled ?? false}
-          disabled={!settings}
-          onChange={(enabled) => update({ enabled })}
-        />
+        <div id="clip-cleaner-header-actions" className="flex flex-wrap items-center gap-3">
+          <p id="clip-cleaner-count" className="text-xs text-zinc-500 tabular-nums">
+            {rules.length} {rules.length === 1 ? "rule" : "rules"}
+          </p>
+          <Button id="clip-cleaner-add" variant="outline" disabled={!settings || rules.length >= 40} onClick={() => changeRules([...rules, newRule()])}>
+            <Plus id="clip-cleaner-add-icon" className="size-3.5" aria-hidden="true" />
+            <span id="clip-cleaner-add-label">Add rule</span>
+          </Button>
+          <Button
+            id="clip-cleaner-enabled"
+            variant={settings?.enabled ? "primary" : "outline"}
+            aria-pressed={settings?.enabled ?? false}
+            disabled={!settings}
+            onClick={() => update({ enabled: !settings?.enabled })}
+          >
+            {settings?.enabled ? "Clip Cleaner on" : "Clip Cleaner off"}
+          </Button>
+        </div>
       </header>
       {problem ? (
         <p id="clip-cleaner-error" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm text-red-300">
@@ -110,10 +121,13 @@ export function ClipCleaner() {
           <span id="clip-cleaner-col-replace" className="min-w-0 flex-1">
             Replace
           </span>
+          <span id="clip-cleaner-col-purpose" className="min-w-0 flex-1">
+            Purpose
+          </span>
           <span id="clip-cleaner-col-case" className="w-24 shrink-0">
             Ignore case
           </span>
-          <span id="clip-cleaner-col-actions" className="w-24 shrink-0" />
+          <span id="clip-cleaner-col-actions" className="w-32 shrink-0" />
         </div>
         {rules.length === 0 ? (
           <p id="clip-cleaner-empty" className="px-4 py-8 text-sm text-zinc-500">
@@ -169,6 +183,21 @@ export function ClipCleaner() {
                   }}
                   className={FIELD}
                 />
+                <input
+                  id={`clip-cleaner-purpose-${rowId}`}
+                  value={rule.purpose}
+                  aria-label={`Purpose for rule ${index + 1}`}
+                  placeholder="What this rule is for"
+                  autoComplete="off"
+                  onChange={(event) => {
+                    const purpose = event.target.value;
+                    changeRules(
+                      rules.map((item) => (item.id === rule.id ? { ...item, purpose } : item)),
+                      300,
+                    );
+                  }}
+                  className={cn(FIELD, "font-sans")}
+                />
                 <label id={`clip-cleaner-case-${rowId}`} className="flex w-24 shrink-0 items-center justify-center gap-1.5 text-xs text-zinc-300">
                   <input
                     id={`clip-cleaner-case-input-${rowId}`}
@@ -182,7 +211,7 @@ export function ClipCleaner() {
                   />
                   <span id={`clip-cleaner-case-label-${rowId}`}>Aa</span>
                 </label>
-                <div id={`clip-cleaner-rule-actions-${rowId}`} className="flex w-24 shrink-0 items-center justify-end">
+                <div id={`clip-cleaner-rule-actions-${rowId}`} className="flex w-32 shrink-0 items-center justify-end">
                   <button
                     id={`clip-cleaner-up-${rowId}`}
                     type="button"
@@ -216,6 +245,21 @@ export function ClipCleaner() {
                     <ArrowDown id={`clip-cleaner-down-icon-${rowId}`} className="size-3.5" aria-hidden="true" />
                   </button>
                   <button
+                    id={`clip-cleaner-copy-${rowId}`}
+                    type="button"
+                    title="Copy rule"
+                    aria-label={`Copy rule ${index + 1}`}
+                    disabled={rules.length >= 40}
+                    onClick={() => {
+                      const next = [...rules];
+                      next.splice(index + 1, 0, { ...rule, id: crypto.randomUUID() });
+                      changeRules(next);
+                    }}
+                    className="inline-flex size-7 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-30"
+                  >
+                    <Copy id={`clip-cleaner-copy-icon-${rowId}`} className="size-3.5" aria-hidden="true" />
+                  </button>
+                  <button
                     id={`clip-cleaner-delete-${rowId}`}
                     type="button"
                     title="Delete rule"
@@ -230,16 +274,6 @@ export function ClipCleaner() {
             );
           })
         )}
-      </div>
-      <div id="clip-cleaner-footer" className="flex items-center justify-between gap-3 border-t border-zinc-800 px-3 py-2">
-        <Button id="clip-cleaner-add" variant="outline" size="sm" disabled={!settings || rules.length >= 40} onClick={() => changeRules([...rules, newRule()])}>
-          <Plus id="clip-cleaner-add-icon" className="size-3.5" aria-hidden="true" />
-          <span id="clip-cleaner-add-label">Add rule</span>
-        </Button>
-        <p id="clip-cleaner-count" className="text-xs text-zinc-500 tabular-nums">
-          {rules.length} {rules.length === 1 ? "rule" : "rules"}
-          {settings?.enabled ? "" : " · cleaning is off"}
-        </p>
       </div>
       <div id="clip-cleaner-try" className="grid gap-2 border-t border-zinc-800 px-4 py-3">
         <label id="clip-cleaner-sample-label" htmlFor="clip-cleaner-sample" className="text-xs font-medium text-zinc-400">

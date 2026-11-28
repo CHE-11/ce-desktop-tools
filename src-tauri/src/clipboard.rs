@@ -50,6 +50,7 @@ pub struct ClipRule {
     pub find: String,
     pub replace: String,
     pub case_insensitive: bool,
+    pub purpose: String,
 }
 
 impl Default for ClipRule {
@@ -60,6 +61,7 @@ impl Default for ClipRule {
             find: String::new(),
             replace: String::new(),
             case_insensitive: false,
+            purpose: String::new(),
         }
     }
 }
@@ -90,6 +92,7 @@ impl ClipCleanerFile {
         for (index, rule) in self.rules.iter_mut().enumerate() {
             rule.find = truncate_chars(&rule.find, MAX_PATTERN);
             rule.replace = truncate_chars(&rule.replace, MAX_PATTERN);
+            rule.purpose = truncate_chars(&rule.purpose, MAX_PATTERN);
             let trimmed = rule.id.trim().to_string();
             if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
                 rule.id = trimmed;
@@ -989,6 +992,7 @@ mod tests {
             find: find.into(),
             replace: replace.into(),
             case_insensitive,
+            purpose: String::new(),
         }
     }
 

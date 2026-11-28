@@ -17,6 +17,7 @@ export type ClipRule = {
   find: string;
   replace: string;
   caseInsensitive: boolean;
+  purpose: string;
 };
 
 export type ClipCleaner = {
