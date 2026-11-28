@@ -16,9 +16,10 @@ import { appExecutable, appSettings, appVersion, previewAppSettings, revealPath,
 import { expansionState } from "../../../lib/expansion-client";
 import { cn } from "../../../lib/cn";
 import { messageOf, pickedFolderPath } from "../../../lib/message";
-import { normalizeDensity, publishDensity, readDensity } from "../../../lib/density";
+import { normalizeDensity, publishDensity, publishSidebarDensity, readDensity, readSidebarDensity } from "../../../lib/density";
+import { normalizeFontFamily, publishFontFamily, readFontFamily, type FontFamilyId } from "../../../lib/font-family";
 import { publishToolbarLabels, readToolbarLabels } from "../../../lib/toolbar-labels";
-import { publishZoom, readZoom } from "../../../lib/zoom";
+import { clampZoom, publishSidebarZoom, publishZoom, readSidebarZoom, readZoom } from "../../../lib/zoom";
 import { Button } from "../../Button";
 import { Dialog } from "../Dialog";
 import { AppearanceSettingsTab } from "./AppearanceSettingsTab";
@@ -39,6 +40,9 @@ type SettingsSnapshot = {
   folder: string;
   zoom: number;
   density: number;
+  fontFamily: FontFamilyId;
+  sidebarZoom: number;
+  sidebarDensity: number;
   theme: ThemeId;
   colorMode: ColorMode;
   toolbarLabels: boolean;
@@ -56,6 +60,9 @@ function sameSettings(left: SettingsSnapshot, right: SettingsSnapshot) {
     left.folder === right.folder &&
     left.zoom === right.zoom &&
     left.density === right.density &&
+    left.fontFamily === right.fontFamily &&
+    left.sidebarZoom === right.sidebarZoom &&
+    left.sidebarDensity === right.sidebarDensity &&
     left.theme === right.theme &&
     left.colorMode === right.colorMode &&
     left.toolbarLabels === right.toolbarLabels &&
@@ -73,6 +80,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
   const [folder, setFolder] = useState("");
   const [zoom, setZoom] = useState(readZoom);
   const [density, setDensity] = useState(readDensity);
+  const [fontFamily, setFontFamily] = useState<FontFamilyId>(readFontFamily);
+  const [sidebarZoom, setSidebarZoom] = useState(readSidebarZoom);
+  const [sidebarDensity, setSidebarDensity] = useState(readSidebarDensity);
   const [theme, setTheme] = useState<ThemeId>(readAppearance().theme);
   const [colorMode, setColorMode] = useState<ColorMode>(readAppearance().colorMode);
   const [toolbarLabels, setToolbarLabels] = useState(readToolbarLabels);
@@ -87,6 +97,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
     colorMode: readAppearance().colorMode,
     zoom: readZoom(),
     density: readDensity(),
+    fontFamily: readFontFamily(),
+    sidebarZoom: readSidebarZoom(),
+    sidebarDensity: readSidebarDensity(),
     toolbarLabels: readToolbarLabels(),
   });
 
@@ -105,6 +118,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       colorMode: appearance.colorMode,
       zoom: readZoom(),
       density: readDensity(),
+      fontFamily: readFontFamily(),
+      sidebarZoom: readSidebarZoom(),
+      sidebarDensity: readSidebarDensity(),
       toolbarLabels: readToolbarLabels(),
     };
     void (async () => {
@@ -122,6 +138,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               folder: settings.settingsFolder,
               zoom: settings.fontZoom,
               density: normalizeDensity(settings.density),
+              fontFamily: normalizeFontFamily(settings.fontFamily),
+              sidebarZoom: clampZoom(settings.sidebarZoom),
+              sidebarDensity: normalizeDensity(settings.sidebarDensity),
               theme: normalizeTheme(settings.theme),
               colorMode: normalizeColorMode(settings.colorMode),
               toolbarLabels: settings.toolbarLabels,
@@ -132,6 +151,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               folder: settings.settingsFolder,
               zoom: readZoom(),
               density: readDensity(),
+              fontFamily: readFontFamily(),
+              sidebarZoom: readSidebarZoom(),
+              sidebarDensity: readSidebarDensity(),
               theme: appearance.theme,
               colorMode: appearance.colorMode,
               toolbarLabels: readToolbarLabels(),
@@ -147,6 +169,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
         setColorMode(snapshot.colorMode);
         setZoom(snapshot.zoom);
         setDensity(snapshot.density);
+        setFontFamily(snapshot.fontFamily);
+        setSidebarZoom(snapshot.sidebarZoom);
+        setSidebarDensity(snapshot.sidebarDensity);
         setToolbarLabels(snapshot.toolbarLabels);
         setVaultLockMinutes(snapshot.vaultLockMinutes);
         setLoaded(snapshot);
@@ -154,6 +179,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
           publishAppearance(snapshot.theme, snapshot.colorMode);
           publishZoom(snapshot.zoom);
           publishDensity(snapshot.density);
+          publishFontFamily(snapshot.fontFamily);
+          publishSidebarZoom(snapshot.sidebarZoom);
+          publishSidebarDensity(snapshot.sidebarDensity);
           publishToolbarLabels(snapshot.toolbarLabels);
         }
       } catch (caught) {
@@ -214,6 +242,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
     publishAppearance(opened.current.theme, opened.current.colorMode);
     publishZoom(opened.current.zoom);
     publishDensity(opened.current.density);
+    publishFontFamily(opened.current.fontFamily);
+    publishSidebarZoom(opened.current.sidebarZoom);
+    publishSidebarDensity(opened.current.sidebarDensity);
     publishToolbarLabels(opened.current.toolbarLabels);
     applyAppearance(opened.current.theme, opened.current.colorMode);
   };
@@ -259,6 +290,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
         settingsFolder: folder.trim(),
         fontZoom: zoom,
         density: String(density),
+        fontFamily,
+        sidebarZoom,
+        sidebarDensity: String(sidebarDensity),
         theme,
         colorMode,
         toolbarLabels,
@@ -268,6 +302,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       publishAppearance(saved.theme, saved.colorMode);
       publishZoom(saved.fontZoom);
       publishDensity(saved.density);
+      publishFontFamily(saved.fontFamily);
+      publishSidebarZoom(saved.sidebarZoom);
+      publishSidebarDensity(saved.sidebarDensity);
       publishToolbarLabels(saved.toolbarLabels);
       onSaved(saved);
       onClose();
@@ -281,7 +318,19 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
   const busy = loading || saving;
   const dirty =
     loaded !== null &&
-    !sameSettings(loaded, { folder, zoom, density, theme, colorMode, toolbarLabels, runAtStartup, vaultLockMinutes });
+    !sameSettings(loaded, {
+      folder,
+      zoom,
+      density,
+      fontFamily,
+      sidebarZoom,
+      sidebarDensity,
+      theme,
+      colorMode,
+      toolbarLabels,
+      runAtStartup,
+      vaultLockMinutes,
+    });
 
   const tabs = (
     <div id="settings-tabs" role="tablist" aria-label="Settings sections" className="flex gap-1">
@@ -367,11 +416,17 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               folder={folder}
               zoom={zoom}
               density={density}
+              fontFamily={fontFamily}
+              sidebarZoom={sidebarZoom}
+              sidebarDensity={sidebarDensity}
               theme={theme}
               colorMode={colorMode}
               toolbarLabels={toolbarLabels}
               onZoomChange={(next) => setZoom(publishZoom(next))}
               onDensityChange={(next) => setDensity(publishDensity(next))}
+              onFontFamilyChange={(next) => setFontFamily(publishFontFamily(next))}
+              onSidebarZoomChange={(next) => setSidebarZoom(publishSidebarZoom(next))}
+              onSidebarDensityChange={(next) => setSidebarDensity(publishSidebarDensity(next))}
               onThemeChange={(next) => {
                 setTheme(next);
                 publishAppearance(next, colorMode);

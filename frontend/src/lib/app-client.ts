@@ -19,6 +19,9 @@ export function saveAppSettings(input: {
   settingsFolder: string;
   fontZoom: number;
   density: string;
+  fontFamily: string;
+  sidebarZoom: number;
+  sidebarDensity: string;
   theme: string;
   colorMode: string;
   toolbarLabels: boolean;
@@ -32,7 +35,13 @@ export function previewAppSettings(settingsFolder: string) {
   return invoke<AppSettings>("preview_app_settings", { settingsFolder });
 }
 
-export function patchAppSettings(patch: { fontZoom?: number; density?: string }) {
+export function patchAppSettings(patch: {
+  fontZoom?: number;
+  density?: string;
+  fontFamily?: string;
+  sidebarZoom?: number;
+  sidebarDensity?: string;
+}) {
   return invoke<void>("patch_app_settings", { patch });
 }
 

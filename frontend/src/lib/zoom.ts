@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export const ZOOM_KEY = "ce-desktop-tools.font-zoom";
 export const ZOOM_EVENT = "ce-desktop-tools-zoom";
+export const SIDEBAR_ZOOM_KEY = "ce-desktop-tools.sidebar-zoom";
+export const SIDEBAR_ZOOM_EVENT = "ce-desktop-tools-sidebar-zoom";
 export const DEFAULT_ZOOM = 100;
 export const MIN_ZOOM = 60;
 export const MAX_ZOOM = 160;
@@ -63,6 +65,45 @@ export function publishZoom(percent: number) {
   const next = clampZoom(percent);
   applyZoom(next);
   rememberZoom(next);
+  return next;
+}
+
+export function readSidebarZoom() {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_ZOOM_KEY);
+    if (raw === null) {
+      return DEFAULT_ZOOM;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      return DEFAULT_ZOOM;
+    }
+    return clampZoom(value);
+  } catch {
+    return DEFAULT_ZOOM;
+  }
+}
+
+export function applySidebarZoom(percent: number) {
+  const next = clampZoom(percent);
+  const root = document.documentElement;
+  root.dataset.sidebarZoom = String(next);
+  root.style.setProperty("--sidebar-font-scale", String(next / 100));
+}
+
+function rememberSidebarZoom(percent: number) {
+  try {
+    localStorage.setItem(SIDEBAR_ZOOM_KEY, String(percent));
+  } catch {
+    // Ignore quota and private-mode failures; the size still applies for this session.
+  }
+  window.dispatchEvent(new CustomEvent(SIDEBAR_ZOOM_EVENT, { detail: percent }));
+}
+
+export function publishSidebarZoom(percent: number) {
+  const next = clampZoom(percent);
+  applySidebarZoom(next);
+  rememberSidebarZoom(next);
   return next;
 }
 

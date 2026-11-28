@@ -2,12 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppearance, readAppearance } from "./lib/appearance";
 import { installDevConsole } from "./lib/dev-feedback";
-import { applyZoom, readZoom } from "./lib/zoom";
+import { applyFontFamily, readFontFamily } from "./lib/font-family";
+import { applySidebarZoom, applyZoom, readSidebarZoom, readZoom } from "./lib/zoom";
 import { LauncherWindow } from "./components/Tools/Launcher/LauncherWindow";
 import { PantherbarBar } from "./components/Tools/Pantherbar/PantherbarBar";
 import { HomePage } from "./Home.page";
 import "./index.css";
-import { applyDensity, readDensity } from "./lib/density";
+import { applyDensity, applySidebarDensity, readDensity, readSidebarDensity } from "./lib/density";
 import { ColorEditorWindow } from "./components/Tools/ColorPicker/ColorEditorWindow";
 import { RulerToolbar } from "./components/Tools/ScreenRuler/RulerToolbar";
 import { PresentPalette } from "./components/Tools/Present/PresentPalette";
@@ -23,7 +24,10 @@ if (import.meta.env.DEV) {
 const appearance = readAppearance();
 applyAppearance(appearance.theme, appearance.colorMode);
 applyDensity(readDensity());
+applySidebarDensity(readSidebarDensity());
 applyZoom(readZoom());
+applySidebarZoom(readSidebarZoom());
+applyFontFamily(readFontFamily());
 installNoInputSuggestions();
 
 const pantherbarWindow = window.__PANTHERBAR__ === true;

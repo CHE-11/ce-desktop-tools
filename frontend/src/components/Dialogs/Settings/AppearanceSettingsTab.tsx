@@ -10,6 +10,7 @@ import {
 import { cn } from "../../../lib/cn";
 import { childPath } from "../../../lib/message";
 import { DENSITY_OPTIONS, MAX_DENSITY, MIN_DENSITY, DENSITY_STEP } from "../../../lib/density";
+import { FONT_FAMILY_OPTIONS, type FontFamilyId } from "../../../lib/font-family";
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP } from "../../../lib/zoom";
 
 type AppearanceSettingsTabProps = {
@@ -17,11 +18,17 @@ type AppearanceSettingsTabProps = {
   folder: string;
   zoom: number;
   density: number;
+  fontFamily: FontFamilyId;
+  sidebarZoom: number;
+  sidebarDensity: number;
   theme: ThemeId;
   colorMode: ColorMode;
   toolbarLabels: boolean;
   onZoomChange: (zoom: number) => void;
   onDensityChange: (density: number) => void;
+  onFontFamilyChange: (fontFamily: FontFamilyId) => void;
+  onSidebarZoomChange: (zoom: number) => void;
+  onSidebarDensityChange: (density: number) => void;
   onThemeChange: (theme: ThemeId) => void;
   onColorModeChange: (colorMode: ColorMode) => void;
   onToolbarLabelsChange: (toolbarLabels: boolean) => void;
@@ -33,11 +40,17 @@ export function AppearanceSettingsTab({
   folder,
   zoom,
   density,
+  fontFamily,
+  sidebarZoom,
+  sidebarDensity,
   theme,
   colorMode,
   toolbarLabels,
   onZoomChange,
   onDensityChange,
+  onFontFamilyChange,
+  onSidebarZoomChange,
+  onSidebarDensityChange,
   onThemeChange,
   onColorModeChange,
   onToolbarLabelsChange,
@@ -55,10 +68,29 @@ export function AppearanceSettingsTab({
       }}
     >
       <p id="appearance-settings-intro" className="text-sm leading-5 text-zinc-400">
-        Text size, spacing, color mode, and toolbar labels apply as you change them. Save keeps the choice in the settings folder when one is set.
+        Font, text size, spacing, color mode, and toolbar labels apply as you change them. Save keeps the choice in the settings folder when one is set.
       </p>
 
-      <SettingsSection id="appearance-settings-layout" title="Layout" hint="Fine-tune text size and spacing. Spacing scales padding and gaps across the app, including the sidebar.">
+      <SettingsSection id="appearance-settings-typography" title="Typography" hint="Font family applies across the app.">
+        <label id="appearance-settings-font-label" htmlFor="appearance-settings-font" className="mb-1 block text-xs font-medium text-zinc-400">
+          Font family
+        </label>
+        <select
+          id="appearance-settings-font"
+          value={fontFamily}
+          disabled={busy}
+          onChange={(event) => onFontFamilyChange(event.target.value as FontFamilyId)}
+          className="h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-sm text-zinc-100 disabled:opacity-50"
+        >
+          {FONT_FAMILY_OPTIONS.map((option) => (
+            <option id={`appearance-settings-font-option-${option.id.replace(/\s+/g, "-").toLowerCase()}`} key={option.id} value={option.id} style={{ fontFamily: option.id }}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </SettingsSection>
+
+      <SettingsSection id="appearance-settings-layout" title="Layout" hint="Fine-tune text size and spacing for the main app. Sidebar has its own controls below.">
         <label id="appearance-settings-zoom-label" htmlFor="appearance-settings-zoom" className="mb-1 block text-xs font-medium text-zinc-400">
           Text size
         </label>
@@ -90,7 +122,7 @@ export function AppearanceSettingsTab({
           htmlFor="appearance-settings-density"
           className="mt-4 mb-1 block text-xs font-medium text-zinc-400"
         >
-          Sidebar & spacing
+          Spacing
         </label>
         <div id="appearance-settings-density-row" className="flex items-center gap-3">
           <input
@@ -123,7 +155,7 @@ export function AppearanceSettingsTab({
                 aria-pressed={selected}
                 onClick={() => onDensityChange(option.id)}
                 className={cn(
-                  "h-7 rounded-md border px-2.5 text-xs disabled:opacity-50",
+                  "inline-flex h-7 items-center justify-center rounded-md border px-2.5 text-xs leading-none disabled:opacity-50",
                   selected
                     ? "border-sky-500 bg-sky-600/20 text-sky-200"
                     : "border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800",
@@ -135,6 +167,88 @@ export function AppearanceSettingsTab({
           })}
         </div>
         <p id="appearance-settings-density-hint" className="mt-1 text-xs text-zinc-500">
+          Lower is tighter. Range {MIN_DENSITY}%–{MAX_DENSITY}% in {DENSITY_STEP}% steps.
+        </p>
+      </SettingsSection>
+
+      <SettingsSection id="appearance-settings-sidebar" title="Sidebar" hint="Text size and spacing for the tool sidebar only.">
+        <label
+          id="appearance-settings-sidebar-zoom-label"
+          htmlFor="appearance-settings-sidebar-zoom"
+          className="mb-1 block text-xs font-medium text-zinc-400"
+        >
+          Text size
+        </label>
+        <div id="appearance-settings-sidebar-zoom-row" className="flex items-center gap-3">
+          <input
+            id="appearance-settings-sidebar-zoom"
+            type="range"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            step={ZOOM_STEP}
+            value={sidebarZoom}
+            disabled={busy}
+            aria-valuemin={MIN_ZOOM}
+            aria-valuemax={MAX_ZOOM}
+            aria-valuenow={sidebarZoom}
+            onChange={(event) => onSidebarZoomChange(Number(event.target.value))}
+            className="w-full accent-sky-500 disabled:opacity-50"
+          />
+          <span id="appearance-settings-sidebar-zoom-value" className="w-12 shrink-0 text-right text-sm text-zinc-200 tabular-nums">
+            {sidebarZoom}%
+          </span>
+        </div>
+
+        <label
+          id="appearance-settings-sidebar-density-label"
+          htmlFor="appearance-settings-sidebar-density"
+          className="mt-4 mb-1 block text-xs font-medium text-zinc-400"
+        >
+          Spacing
+        </label>
+        <div id="appearance-settings-sidebar-density-row" className="flex items-center gap-3">
+          <input
+            id="appearance-settings-sidebar-density"
+            type="range"
+            min={MIN_DENSITY}
+            max={MAX_DENSITY}
+            step={DENSITY_STEP}
+            value={sidebarDensity}
+            disabled={busy}
+            aria-valuemin={MIN_DENSITY}
+            aria-valuemax={MAX_DENSITY}
+            aria-valuenow={sidebarDensity}
+            onChange={(event) => onSidebarDensityChange(Number(event.target.value))}
+            className="w-full accent-sky-500 disabled:opacity-50"
+          />
+          <span id="appearance-settings-sidebar-density-value" className="w-12 shrink-0 text-right text-sm text-zinc-200 tabular-nums">
+            {sidebarDensity}%
+          </span>
+        </div>
+        <div id="appearance-settings-sidebar-density-presets" className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Sidebar spacing presets">
+          {DENSITY_OPTIONS.map((option) => {
+            const selected = sidebarDensity === option.id;
+            return (
+              <button
+                id={`appearance-settings-sidebar-density-preset-${option.id}`}
+                key={option.id}
+                type="button"
+                disabled={busy}
+                aria-pressed={selected}
+                onClick={() => onSidebarDensityChange(option.id)}
+                className={cn(
+                  "inline-flex h-7 items-center justify-center rounded-md border px-2.5 text-xs leading-none disabled:opacity-50",
+                  selected
+                    ? "border-sky-500 bg-sky-600/20 text-sky-200"
+                    : "border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800",
+                )}
+              >
+                <span id={`appearance-settings-sidebar-density-preset-${option.id}-label`}>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p id="appearance-settings-sidebar-density-hint" className="mt-1 text-xs text-zinc-500">
           Lower is tighter. Range {MIN_DENSITY}%–{MAX_DENSITY}% in {DENSITY_STEP}% steps.
         </p>
       </SettingsSection>

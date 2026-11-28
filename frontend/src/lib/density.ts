@@ -1,5 +1,7 @@
 export const DENSITY_KEY = "ce-desktop-tools.density";
 export const DENSITY_EVENT = "ce-desktop-tools-density";
+export const SIDEBAR_DENSITY_KEY = "ce-desktop-tools.sidebar-density";
+export const SIDEBAR_DENSITY_EVENT = "ce-desktop-tools-sidebar-density";
 
 export const MIN_DENSITY = 50;
 export const MAX_DENSITY = 150;
@@ -73,5 +75,40 @@ export function publishDensity(value: string | number) {
   const next = normalizeDensity(value);
   applyDensity(next);
   rememberDensity(next);
+  return next;
+}
+
+function readSidebarStored() {
+  try {
+    return localStorage.getItem(SIDEBAR_DENSITY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function readSidebarDensity() {
+  return normalizeDensity(readSidebarStored());
+}
+
+export function applySidebarDensity(density: number) {
+  const next = clampDensity(density);
+  const root = document.documentElement;
+  root.dataset.sidebarDensity = String(next);
+  root.style.setProperty("--sidebar-density", String(next / 100));
+}
+
+function rememberSidebarDensity(density: number) {
+  try {
+    localStorage.setItem(SIDEBAR_DENSITY_KEY, String(density));
+  } catch {
+    // Ignore quota and private-mode failures; the density still applies for this session.
+  }
+  window.dispatchEvent(new CustomEvent(SIDEBAR_DENSITY_EVENT, { detail: density }));
+}
+
+export function publishSidebarDensity(value: string | number) {
+  const next = normalizeDensity(value);
+  applySidebarDensity(next);
+  rememberSidebarDensity(next);
   return next;
 }

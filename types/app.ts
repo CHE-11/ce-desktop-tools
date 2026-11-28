@@ -5,6 +5,9 @@ export type AppSettings = {
   warning: string | null;
   fontZoom: number;
   density: string;
+  fontFamily: string;
+  sidebarZoom: number;
+  sidebarDensity: string;
   theme: string;
   colorMode: string;
   toolbarLabels: boolean;

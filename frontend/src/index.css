@@ -54,6 +54,9 @@
   color-scheme: dark;
   --font-scale: 1;
   --density: 1;
+  --sidebar-font-scale: 1;
+  --sidebar-density: 1;
+  --app-font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --spacing: calc(0.25rem / var(--font-scale) * var(--density));
   --app-zinc-50: oklch(98.5% 0 none);
   --app-zinc-100: oklch(96.7% 0.001 286.375);
@@ -443,9 +446,15 @@ body,
 
 body {
   overflow: hidden;
-  font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--app-font-family);
   background: var(--app-zinc-950);
   color: var(--app-zinc-100);
+}
+
+#app-sidebar {
+  zoom: calc(var(--sidebar-font-scale, 1) / var(--font-scale, 1));
+  --density: var(--sidebar-density, 1);
+  --spacing: calc(0.25rem / var(--sidebar-font-scale, 1) * var(--density));
 }
 
 html[data-window="pantherbar"],

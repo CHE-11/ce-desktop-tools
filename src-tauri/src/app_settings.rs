@@ -21,6 +21,21 @@ const DEFAULT_DENSITY: &str = "100";
 const MIN_DENSITY: u32 = 50;
 const MAX_DENSITY: u32 = 150;
 const DENSITY_STEP: u32 = 5;
+const DEFAULT_FONT_FAMILY: &str = "Segoe UI";
+const FONT_FAMILIES: &[&str] = &[
+    "Segoe UI",
+    "Arial",
+    "Calibri",
+    "Candara",
+    "Consolas",
+    "Courier New",
+    "Georgia",
+    "Segoe UI Variable",
+    "Tahoma",
+    "Times New Roman",
+    "Trebuchet MS",
+    "Verdana",
+];
 const THEMES: &[&str] = &[
     "zinc",
     "nord",
@@ -125,6 +140,9 @@ pub struct AppSettings {
     pub warning: Option<String>,
     pub font_zoom: u32,
     pub density: String,
+    pub font_family: String,
+    pub sidebar_zoom: u32,
+    pub sidebar_density: String,
     pub theme: String,
     pub color_mode: String,
     pub toolbar_labels: bool,
@@ -138,6 +156,11 @@ pub struct AppSettingsPatch {
     pub font_zoom: Option<u32>,
     #[serde(default)]
     pub density: Option<String>,
+    #[serde(default)]
+    pub font_family: Option<String>,
+    pub sidebar_zoom: Option<u32>,
+    #[serde(default)]
+    pub sidebar_density: Option<String>,
 }
 
 impl Default for AppSettingsPatch {
@@ -145,6 +168,9 @@ impl Default for AppSettingsPatch {
         Self {
             font_zoom: None,
             density: None,
+            font_family: None,
+            sidebar_zoom: None,
+            sidebar_density: None,
         }
     }
 }
@@ -155,6 +181,12 @@ struct PortableFile {
     font_zoom: u32,
     #[serde(default)]
     density: String,
+    #[serde(default)]
+    font_family: String,
+    #[serde(default)]
+    sidebar_zoom: u32,
+    #[serde(default)]
+    sidebar_density: String,
     theme: String,
     color_mode: String,
     toolbar_labels: bool,
@@ -252,6 +284,9 @@ impl Default for PortableFile {
         Self {
             font_zoom: DEFAULT_ZOOM,
             density: DEFAULT_DENSITY.to_string(),
+            font_family: DEFAULT_FONT_FAMILY.to_string(),
+            sidebar_zoom: DEFAULT_ZOOM,
+            sidebar_density: DEFAULT_DENSITY.to_string(),
             theme: DEFAULT_THEME.to_string(),
             color_mode: DEFAULT_COLOR_MODE.to_string(),
             toolbar_labels: false,
@@ -309,6 +344,9 @@ pub fn save_app_settings(
     settings_folder: String,
     font_zoom: u32,
     density: String,
+    font_family: String,
+    sidebar_zoom: u32,
+    sidebar_density: String,
     theme: String,
     color_mode: String,
     toolbar_labels: bool,
@@ -332,6 +370,9 @@ pub fn save_app_settings(
 
         let zoom = clamp_zoom(font_zoom);
         let density = normalize_density(&density);
+        let font_family = normalize_font_family(&font_family);
+        let sidebar_zoom = clamp_zoom(sidebar_zoom);
+        let sidebar_density = normalize_density(&sidebar_density);
         let theme = normalize_theme(&theme);
         let color_mode = normalize_color_mode(&color_mode);
         let vault_lock_minutes = normalize_vault_lock_minutes(vault_lock_minutes);
@@ -343,6 +384,9 @@ pub fn save_app_settings(
                 let mut file = loaded.file;
                 file.font_zoom = zoom;
                 file.density = density;
+                file.font_family = font_family;
+                file.sidebar_zoom = sidebar_zoom;
+                file.sidebar_density = sidebar_density;
                 file.theme = theme;
                 file.color_mode = color_mode;
                 file.toolbar_labels = toolbar_labels;
@@ -371,6 +415,9 @@ pub fn save_app_settings(
                 let mut file = loaded.file;
                 file.font_zoom = zoom;
                 file.density = density;
+                file.font_family = font_family;
+                file.sidebar_zoom = sidebar_zoom;
+                file.sidebar_density = sidebar_density;
                 file.theme = theme;
                 file.color_mode = color_mode;
                 file.toolbar_labels = toolbar_labels;
@@ -394,19 +441,36 @@ pub fn save_app_settings(
 }
 
 pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<(), String> {
-    if patch.font_zoom.is_none() && patch.density.is_none() {
+    if patch.font_zoom.is_none()
+        && patch.density.is_none()
+        && patch.font_family.is_none()
+        && patch.sidebar_zoom.is_none()
+        && patch.sidebar_density.is_none()
+    {
         return Ok(());
     }
     with_settings_lock(|| {
         let loaded = load_locked(app)?;
         let zoom = patch.font_zoom.map(clamp_zoom);
         let density = patch.density.as_deref().map(normalize_density);
+        let font_family = patch.font_family.as_deref().map(normalize_font_family);
+        let sidebar_zoom = patch.sidebar_zoom.map(clamp_zoom);
+        let sidebar_density = patch.sidebar_density.as_deref().map(normalize_density);
         if !loaded.shared {
             if let Some(zoom) = zoom {
                 write_local_value(app, "fontZoom", json!(zoom))?;
             }
             if let Some(density) = density {
                 write_local_value(app, "density", json!(density))?;
+            }
+            if let Some(font_family) = font_family {
+                write_local_value(app, "fontFamily", json!(font_family))?;
+            }
+            if let Some(sidebar_zoom) = sidebar_zoom {
+                write_local_value(app, "sidebarZoom", json!(sidebar_zoom))?;
+            }
+            if let Some(sidebar_density) = sidebar_density {
+                write_local_value(app, "sidebarDensity", json!(sidebar_density))?;
             }
             return Ok(());
         }
@@ -417,6 +481,15 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         }
         if let Some(density) = &density {
             file.density = density.clone();
+        }
+        if let Some(font_family) = &font_family {
+            file.font_family = font_family.clone();
+        }
+        if let Some(sidebar_zoom) = sidebar_zoom {
+            file.sidebar_zoom = sidebar_zoom;
+        }
+        if let Some(sidebar_density) = &sidebar_density {
+            file.sidebar_density = sidebar_density.clone();
         }
         write_portable_file(&path, &file)
     })
@@ -510,6 +583,9 @@ fn view_of(loaded: &Loaded) -> AppSettings {
         warning: loaded.warning.clone(),
         font_zoom: file.font_zoom,
         density: file.density.clone(),
+        font_family: file.font_family.clone(),
+        sidebar_zoom: file.sidebar_zoom,
+        sidebar_density: file.sidebar_density.clone(),
         theme: file.theme.clone(),
         color_mode: file.color_mode.clone(),
         toolbar_labels: file.toolbar_labels,
@@ -525,6 +601,11 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
     let mut file = PortableFile {
         font_zoom: json_u32(settings.get("fontZoom")).unwrap_or(DEFAULT_ZOOM),
         density: json_string(settings.get("density"))
+            .unwrap_or_else(|| DEFAULT_DENSITY.to_string()),
+        font_family: json_string(settings.get("fontFamily"))
+            .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string()),
+        sidebar_zoom: json_u32(settings.get("sidebarZoom")).unwrap_or(DEFAULT_ZOOM),
+        sidebar_density: json_string(settings.get("sidebarDensity"))
             .unwrap_or_else(|| DEFAULT_DENSITY.to_string()),
         theme: json_string(settings.get("theme")).unwrap_or_else(|| DEFAULT_THEME.to_string()),
         color_mode: json_string(settings.get("colorMode"))
@@ -584,6 +665,9 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.delete("hibernateHotkey");
     store.set("fontZoom", json!(file.font_zoom));
     store.set("density", json!(file.density));
+    store.set("fontFamily", json!(file.font_family));
+    store.set("sidebarZoom", json!(file.sidebar_zoom));
+    store.set("sidebarDensity", json!(file.sidebar_density));
     store.set("theme", json!(file.theme));
     store.set("colorMode", json!(file.color_mode));
     store.set("toolbarLabels", json!(file.toolbar_labels));
@@ -746,6 +830,9 @@ impl PortableFile {
     fn normalize_in_place(&mut self) {
         self.font_zoom = clamp_zoom(self.font_zoom);
         self.density = normalize_density(&self.density);
+        self.font_family = normalize_font_family(&self.font_family);
+        self.sidebar_zoom = clamp_zoom(self.sidebar_zoom);
+        self.sidebar_density = normalize_density(&self.sidebar_density);
         self.theme = normalize_theme(&self.theme);
         self.color_mode = normalize_color_mode(&self.color_mode);
         self.vault_lock_minutes = normalize_vault_lock_minutes(self.vault_lock_minutes);
@@ -1002,6 +1089,19 @@ fn normalize_theme(value: &str) -> String {
     }
 }
 
+fn normalize_font_family(value: &str) -> String {
+    let value = value.trim();
+    if FONT_FAMILIES.iter().any(|family| family.eq_ignore_ascii_case(value)) {
+        FONT_FAMILIES
+            .iter()
+            .find(|family| family.eq_ignore_ascii_case(value))
+            .map(|family| (*family).to_string())
+            .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string())
+    } else {
+        DEFAULT_FONT_FAMILY.to_string()
+    }
+}
+
 fn normalize_density(value: &str) -> String {
     let value = value.trim().to_ascii_lowercase();
     let percent = match value.as_str() {
@@ -1171,6 +1271,9 @@ mod tests {
         let loaded: PortableFile = super::read_portable_file(&path).unwrap().normalize();
         assert_eq!(loaded.font_zoom, 130);
         assert_eq!(loaded.density, "100");
+        assert_eq!(loaded.font_family, "Segoe UI");
+        assert_eq!(loaded.sidebar_zoom, 100);
+        assert_eq!(loaded.sidebar_density, "100");
         assert_eq!(loaded.theme, "zinc");
         assert_eq!(loaded.color_mode, "dark");
         assert!(!loaded.toolbar_labels);
