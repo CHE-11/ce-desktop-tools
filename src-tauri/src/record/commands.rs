@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use tauri::{AppHandle, State};
 
 use super::{
-    Record, RecordFile, RecordState, RecordingEntry, RecordingTarget, RecordingUpdate, ScreenRect,
-    ScreenRecordingStatus, StartRequest, Stroke, StrokePoint,
+    Record, RecordFile, RecordState, RecordingEntry, RecordingTarget, RecordingUpdate,
+    ScreenRecordingStatus, ScreenRect, StartRequest, Stroke, StrokePoint,
 };
 
 async fn blocking<T: Send + 'static>(

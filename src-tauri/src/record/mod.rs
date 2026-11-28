@@ -578,7 +578,12 @@ pub fn stop() -> Result<library::RecordingEntry, String> {
 
 /// Ends a take without waiting for the file, for app exit.
 pub fn abandon() {
-    if let Some(live) = SESSION.lock().ok().as_ref().and_then(|session| session.as_ref()) {
+    if let Some(live) = SESSION
+        .lock()
+        .ok()
+        .as_ref()
+        .and_then(|session| session.as_ref())
+    {
         live.control.stop.store(true, Ordering::Relaxed);
     }
 }
@@ -636,7 +641,11 @@ pub fn set_drawing(app: &AppHandle, on: bool) -> Result<ScreenRecordingStatus, S
     Ok(status)
 }
 
-pub fn set_style(app: &AppHandle, tool: String, color: String) -> Result<ScreenRecordingStatus, String> {
+pub fn set_style(
+    app: &AppHandle,
+    tool: String,
+    color: String,
+) -> Result<ScreenRecordingStatus, String> {
     with_control(|control| {
         let tool = match tool.as_str() {
             "arrow" | "rectangle" | "highlighter" | "eraser" | "pen" => tool,

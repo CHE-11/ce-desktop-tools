@@ -21,6 +21,10 @@ export function launcherHide() {
   return invoke<void>("launcher_hide");
 }
 
+export function launcherHideIfOutside() {
+  return invoke<void>("launcher_hide_if_outside");
+}
+
 export function launcherShow() {
   return invoke<void>("launcher_show");
 }

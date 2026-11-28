@@ -97,6 +97,17 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
       </div>
 
       <div className="flex items-center gap-2">
+        {import.meta.env.DEV ? (
+          <div id="tab-strip-dev-mode" className="flex shrink-0 items-center pr-2">
+            <span
+              id="tab-strip-dev-mode-chip"
+              className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300"
+            >
+              DEV MODE
+            </span>
+          </div>
+        ) : null}
+
         <Button
           id="toolbar-pin"
           variant={pinned ? "outline" : "ghost"}

@@ -351,6 +351,14 @@ impl Launcher {
         hide(&self.app);
     }
 
+    /// Focus left the launcher. Close it, including when the main window was the click target.
+    pub fn hide_if_outside(&self) {
+        if launcher_is_foreground(&self.app) {
+            return;
+        }
+        hide(&self.app);
+    }
+
     pub fn show(&self) {
         show(&self.app);
     }
@@ -686,6 +694,37 @@ pub fn is_visible() -> bool {
     VISIBLE.load(Ordering::SeqCst)
 }
 
+fn launcher_is_foreground(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GA_ROOT, GetAncestor, GetForegroundWindow, IsChild,
+        };
+        let Ok(raw) = window.hwnd() else {
+            return false;
+        };
+        let ours = HWND(raw.0);
+        unsafe {
+            let foreground = GetForegroundWindow();
+            if foreground.0.is_null() {
+                return false;
+            }
+            if foreground == ours || IsChild(ours, foreground).as_bool() {
+                return true;
+            }
+            GetAncestor(foreground, GA_ROOT) == ours
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        window.is_focused().unwrap_or(false)
+    }
+}
+
 pub fn show(app: &AppHandle) {
     if ensure_window(app).is_err() {
         return;
@@ -697,8 +736,39 @@ pub fn show(app: &AppHandle) {
     VISIBLE.store(true, Ordering::SeqCst);
     let _ = app.emit_to(WINDOW_LABEL, "launcher-show", ());
     let _ = window.show();
+    let _ = window.set_always_on_top(true);
     crate::force_foreground(&window);
+    raise_above(&window);
     let _ = window.set_focus();
+}
+
+/// Puts the launcher above the main window, including when that window is already on top.
+fn raise_above(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+        };
+        let Ok(raw) = window.hwnd() else {
+            return;
+        };
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(raw.0),
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
 }
 
 pub fn hide(app: &AppHandle) {

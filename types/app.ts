@@ -9,6 +9,8 @@ export type AppSettings = {
   colorMode: string;
   toolbarLabels: boolean;
   runAtStartup: boolean;
+  /** Minutes an unlock lasts before the vault locks itself. */
+  vaultLockMinutes: number;
 };
 
 export type TerminalScript = {

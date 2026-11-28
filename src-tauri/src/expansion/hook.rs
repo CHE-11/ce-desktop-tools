@@ -16,7 +16,7 @@
 //! session window either way, so keys seen there but not here mean the hook
 //! is gone.
 
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -639,6 +639,7 @@ fn open_session_window() -> Option<windows::Win32::Foundation::HWND> {
             eprintln!("ce-desktop-tools could not watch session unlock for text expansion");
         }
         register_raw_keyboard(hwnd);
+        sync_raw_keyboard();
         if SetTimer(Some(hwnd), TIMER_ID, 1000, None) == 0 {
             let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
             return None;
@@ -650,14 +651,43 @@ fn open_session_window() -> Option<windows::Win32::Foundation::HWND> {
 /// Keyboard Raw Input reaches this window whatever app has focus. Only one
 /// window per process can receive it, so a later registration elsewhere
 /// silently turns off dead-hook detection and leaves the timer swap in place.
+///
+/// That same registration stops this process's low-level hooks from seeing keys
+/// while one of our windows is in front, so the watch is removed then.
+#[cfg(windows)]
+static SESSION_HWND: AtomicIsize = AtomicIsize::new(0);
+
 #[cfg(windows)]
 fn register_raw_keyboard(hwnd: windows::Win32::Foundation::HWND) {
-    use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices};
+    SESSION_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+}
+
+/// Drops keyboard Raw Input while this app is the foreground process.
+#[cfg(windows)]
+pub fn sync_raw_keyboard() {
+    let raw = SESSION_HWND.load(Ordering::SeqCst);
+    if raw == 0 {
+        return;
+    }
+    let hwnd = windows::Win32::Foundation::HWND(raw as *mut core::ffi::c_void);
+    let watch_other_apps = !foreground_is_us(std::process::id());
+    apply_raw_keyboard(hwnd, watch_other_apps);
+}
+
+#[cfg(not(windows))]
+pub fn sync_raw_keyboard() {}
+
+#[cfg(windows)]
+fn apply_raw_keyboard(hwnd: windows::Win32::Foundation::HWND, watch: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::{
+        RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices,
+    };
     let devices = [RAWINPUTDEVICE {
         usUsagePage: 0x01,
         usUsage: 0x06,
-        dwFlags: RIDEV_INPUTSINK,
-        hwndTarget: hwnd,
+        dwFlags: if watch { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+        hwndTarget: if watch { hwnd } else { HWND(std::ptr::null_mut()) },
     }];
     let registered =
         unsafe { RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32) };

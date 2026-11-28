@@ -286,14 +286,10 @@ fn pressed(vk: u16) -> bool {
     let Some((id, chord)) = matching(vk) else {
         return false;
     };
-    if foreground_is_ours() {
-        if RECORDING.load(Ordering::SeqCst) {
-            return false;
-        }
-        // In this app's own windows the launcher chord only closes an open launcher.
-        if id == HotkeyId::Launcher && !crate::launcher::is_visible() {
-            return false;
-        }
+    // A shortcut field is listening. Every other chord, including the launcher, still fires
+    // while this app's own window is in front.
+    if foreground_is_ours() && RECORDING.load(Ordering::SeqCst) {
+        return false;
     }
     if HELD_KEY.swap(vk, Ordering::SeqCst) == vk {
         return true;

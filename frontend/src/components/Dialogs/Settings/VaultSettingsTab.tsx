@@ -1,6 +1,7 @@
 import { FolderSearch, Loader2, RefreshCcw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { childPath } from "../../../lib/message";
+import { MAX_VAULT_LOCK_MINUTES, MIN_VAULT_LOCK_MINUTES, clampVaultLockMinutes } from "../../../lib/vault-lock";
 import { Button } from "../../Button";
 import { ChangePin } from "./ChangePin";
 
@@ -9,10 +10,13 @@ type VaultSettingsTabProps = {
   exePath: string;
   folder: string;
   runAtStartup: boolean;
+  vaultLockMinutes: number;
+  vaultLocked: boolean;
   warning: string | null;
   onFolderChange: (folder: string) => void;
   onFolderCommit: () => void;
   onRunAtStartupChange: (runAtStartup: boolean) => void;
+  onVaultLockMinutesChange: (minutes: number) => void;
   onBrowse: () => void;
   onClearFolder: () => void;
   onRevealExe: () => void;
@@ -26,10 +30,13 @@ export function VaultSettingsTab({
   exePath,
   folder,
   runAtStartup,
+  vaultLockMinutes,
+  vaultLocked,
   warning,
   onFolderChange,
   onFolderCommit,
   onRunAtStartupChange,
+  onVaultLockMinutesChange,
   onBrowse,
   onClearFolder,
   onRevealExe,
@@ -157,6 +164,32 @@ export function VaultSettingsTab({
         <p id="vault-settings-folder-file" className="mt-2 truncate font-mono text-xs text-zinc-500" title={settingsFile || undefined}>
           {settingsFile ? `Settings file: ${settingsFile}` : "Settings file: on this computer"}
         </p>
+      </SettingsSection>
+
+      <SettingsSection
+        id="vault-settings-lock-time"
+        title="Lock time"
+        hint={
+          vaultLocked
+            ? "Unlock the vault to change how long it stays open."
+            : "After you unlock, the vault locks itself once this many minutes pass. Closing the window leaves it unlocked."
+        }
+      >
+        <label id="vault-settings-lock-minutes-label" htmlFor="vault-settings-lock-minutes" className="mb-1 block text-xs font-medium text-zinc-400">
+          Minutes
+        </label>
+        <input
+          id="vault-settings-lock-minutes"
+          type="number"
+          inputMode="numeric"
+          min={MIN_VAULT_LOCK_MINUTES}
+          max={MAX_VAULT_LOCK_MINUTES}
+          step={1}
+          value={vaultLockMinutes}
+          disabled={busy || vaultLocked}
+          onChange={(event) => onVaultLockMinutesChange(clampVaultLockMinutes(Number(event.target.value)))}
+          className="h-8 w-28 rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100 tabular-nums outline-none focus:border-sky-500 disabled:opacity-50"
+        />
       </SettingsSection>
 
       <ChangePin busy={busy} />

@@ -94,6 +94,26 @@ html[data-theme][data-mode=\"light\"] {
 ";
 const COLOR_MODES: &[&str] = &["dark", "light", "system"];
 
+/// An unlock lasts 12 hours unless the settings file says otherwise.
+pub const DEFAULT_VAULT_LOCK_MINUTES: u32 = 12 * 60;
+pub const MIN_VAULT_LOCK_MINUTES: u32 = 1;
+/// Seven days. Longer values fall back to the default.
+pub const MAX_VAULT_LOCK_MINUTES: u32 = 7 * 24 * 60;
+
+pub fn normalize_vault_lock_minutes(minutes: u32) -> u32 {
+    if (MIN_VAULT_LOCK_MINUTES..=MAX_VAULT_LOCK_MINUTES).contains(&minutes) {
+        minutes
+    } else {
+        DEFAULT_VAULT_LOCK_MINUTES
+    }
+}
+
+pub fn vault_lock_minutes(app: &AppHandle) -> u32 {
+    app_settings(app)
+        .map(|settings| settings.vault_lock_minutes)
+        .unwrap_or(DEFAULT_VAULT_LOCK_MINUTES)
+}
+
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize)]
@@ -109,6 +129,7 @@ pub struct AppSettings {
     pub color_mode: String,
     pub toolbar_labels: bool,
     pub run_at_startup: bool,
+    pub vault_lock_minutes: u32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -138,6 +159,9 @@ struct PortableFile {
     color_mode: String,
     toolbar_labels: bool,
     run_at_startup: bool,
+    /// Minutes an unlock lasts. Missing or out-of-range values become [`DEFAULT_VAULT_LOCK_MINUTES`].
+    #[serde(default)]
+    vault_lock_minutes: u32,
     #[serde(default)]
     pantherbar: crate::pantherbar::PantherbarFile,
     #[serde(default)]
@@ -232,6 +256,7 @@ impl Default for PortableFile {
             color_mode: DEFAULT_COLOR_MODE.to_string(),
             toolbar_labels: false,
             run_at_startup: false,
+            vault_lock_minutes: DEFAULT_VAULT_LOCK_MINUTES,
             pantherbar: crate::pantherbar::PantherbarFile::default(),
             launcher: crate::launcher::LauncherFile::default(),
             terminal: TerminalSettings::default(),
@@ -288,6 +313,7 @@ pub fn save_app_settings(
     color_mode: String,
     toolbar_labels: bool,
     run_at_startup: bool,
+    vault_lock_minutes: u32,
 ) -> Result<AppSettings, String> {
     with_settings_lock(|| {
         let loaded = load_locked(app)?;
@@ -308,6 +334,7 @@ pub fn save_app_settings(
         let density = normalize_density(&density);
         let theme = normalize_theme(&theme);
         let color_mode = normalize_color_mode(&color_mode);
+        let vault_lock_minutes = normalize_vault_lock_minutes(vault_lock_minutes);
         let destination_exists = !next_folder.is_empty() && settings_path(&next_folder).is_file();
         let plan = folder_plan(&loaded.folder, &next_folder, destination_exists);
 
@@ -320,6 +347,7 @@ pub fn save_app_settings(
                 file.color_mode = color_mode;
                 file.toolbar_labels = toolbar_labels;
                 file.run_at_startup = run_at_startup;
+                file.vault_lock_minutes = vault_lock_minutes;
                 write_local(app, &file)?;
                 view_of(&Loaded {
                     folder: String::new(),
@@ -347,6 +375,7 @@ pub fn save_app_settings(
                 file.color_mode = color_mode;
                 file.toolbar_labels = toolbar_labels;
                 file.run_at_startup = run_at_startup;
+                file.vault_lock_minutes = vault_lock_minutes;
                 file.normalize_in_place();
                 let path = settings_path(&next_folder);
                 write_portable_file(&path, &file)?;
@@ -485,6 +514,7 @@ fn view_of(loaded: &Loaded) -> AppSettings {
         color_mode: file.color_mode.clone(),
         toolbar_labels: file.toolbar_labels,
         run_at_startup: file.run_at_startup,
+        vault_lock_minutes: file.vault_lock_minutes,
     }
 }
 
@@ -501,6 +531,9 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .unwrap_or_else(|| DEFAULT_COLOR_MODE.to_string()),
         toolbar_labels: json_bool(settings.get("toolbarLabels")).unwrap_or(false),
         run_at_startup: json_bool(settings.get("runAtStartup")).unwrap_or(false),
+        vault_lock_minutes: normalize_vault_lock_minutes(
+            json_u32(settings.get("vaultLockMinutes")).unwrap_or(DEFAULT_VAULT_LOCK_MINUTES),
+        ),
         pantherbar: settings
             .get("pantherbar")
             .and_then(|value| serde_json::from_value(value).ok())
@@ -555,6 +588,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("colorMode", json!(file.color_mode));
     store.set("toolbarLabels", json!(file.toolbar_labels));
     store.set("runAtStartup", json!(file.run_at_startup));
+    store.set("vaultLockMinutes", json!(file.vault_lock_minutes));
     store.set("pantherbar", json!(file.pantherbar));
     store.set("launcher", json!(file.launcher));
     store.set("terminal", json!(file.terminal));
@@ -714,6 +748,7 @@ impl PortableFile {
         self.density = normalize_density(&self.density);
         self.theme = normalize_theme(&self.theme);
         self.color_mode = normalize_color_mode(&self.color_mode);
+        self.vault_lock_minutes = normalize_vault_lock_minutes(self.vault_lock_minutes);
         self.pantherbar.normalize();
         self.launcher.normalize();
         self.terminal.normalize();
@@ -1036,7 +1071,8 @@ fn folder_plan(previous: &str, next: &str, destination_exists: bool) -> FolderPl
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_ZOOM, FolderPlan, PortableFile, clamp_zoom, folder_plan, normalize_folder,
+        DEFAULT_VAULT_LOCK_MINUTES, DEFAULT_ZOOM, FolderPlan, PortableFile, clamp_zoom, folder_plan,
+        normalize_folder,
         same_folder, write_portable_file,
     };
 
@@ -1084,6 +1120,7 @@ mod tests {
         assert_eq!(preview.font_zoom, 130);
         assert_eq!(preview.theme, "nord");
         assert_eq!(preview.color_mode, "light");
+        assert_eq!(preview.vault_lock_minutes, DEFAULT_VAULT_LOCK_MINUTES);
         assert!(preview.settings_file.ends_with("ce-desktop-tools.json"));
         assert_eq!(
             preview.settings_folder,
@@ -1138,6 +1175,7 @@ mod tests {
         assert_eq!(loaded.color_mode, "dark");
         assert!(!loaded.toolbar_labels);
         assert!(!loaded.run_at_startup);
+        assert_eq!(loaded.vault_lock_minutes, DEFAULT_VAULT_LOCK_MINUTES);
         assert!(!loaded.pantherbar.enabled);
         assert!(loaded.pantherbar.installed.is_none());
         assert!(loaded.pantherbar.custom.is_empty());
@@ -1180,6 +1218,7 @@ mod tests {
         next.color_mode = "light".into();
         next.toolbar_labels = true;
         next.run_at_startup = true;
+        next.vault_lock_minutes = 45;
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1189,12 +1228,14 @@ mod tests {
         assert_eq!(saved.color_mode, "light");
         assert!(saved.toolbar_labels);
         assert!(saved.run_at_startup);
+        assert_eq!(saved.vault_lock_minutes, 45);
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("vaultPath"));
         assert!(!raw.contains("rootPaths"));
         assert!(!raw.contains("commitVerbosity"));
         assert!(raw.contains("density"));
         assert!(raw.contains("runAtStartup"));
+        assert!(raw.contains("vaultLockMinutes"));
         assert!(raw.contains("\"launcher\""));
         assert_eq!(saved.launcher.hotkey, "Win+Space");
         assert!(!raw.contains("alwaysOnTopHotkey"));
@@ -1228,10 +1269,12 @@ mod tests {
         invalid.theme = "nope".into();
         invalid.color_mode = "sepia".into();
         invalid.density = "roomy".into();
+        invalid.vault_lock_minutes = 0;
         let normalized = invalid.normalize();
         assert_eq!(normalized.theme, "zinc");
         assert_eq!(normalized.color_mode, "dark");
         assert_eq!(normalized.density, "100");
+        assert_eq!(normalized.vault_lock_minutes, DEFAULT_VAULT_LOCK_MINUTES);
 
         let _ = std::fs::remove_dir_all(&directory);
     }

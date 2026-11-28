@@ -24,7 +24,7 @@ import {
   type TapeLine,
 } from "../../../lib/calculator-tape";
 import { cn } from "../../../lib/cn";
-import { launcherHide, launcherQuery, launcherRun } from "../../../lib/launcher-client";
+import { launcherHide, launcherHideIfOutside, launcherQuery, launcherRun } from "../../../lib/launcher-client";
 import { messageOf } from "../../../lib/message";
 import { Button } from "../../Button";
 
@@ -163,7 +163,7 @@ export function LauncherWindow() {
         if (focused) {
           inputRef.current?.focus();
         } else {
-          void launcherHide();
+          void launcherHideIfOutside();
         }
       })
       .then((stop) => {

@@ -52,6 +52,7 @@ fn app_settings(app: tauri::AppHandle) -> Result<app_settings::AppSettings, Stri
 #[tauri::command]
 fn save_app_settings(
     app: tauri::AppHandle,
+    expansion: tauri::State<'_, Expansion>,
     settings_folder: String,
     font_zoom: u32,
     density: String,
@@ -59,7 +60,13 @@ fn save_app_settings(
     color_mode: String,
     toolbar_labels: bool,
     run_at_startup: bool,
+    vault_lock_minutes: u32,
 ) -> Result<app_settings::AppSettings, String> {
+    let minutes = app_settings::normalize_vault_lock_minutes(vault_lock_minutes);
+    let current = app_settings::app_settings(&app)?;
+    if expansion.state().locked && current.vault_lock_minutes != minutes {
+        return Err("Unlock the vault before changing how long it stays open.".into());
+    }
     let saved = app_settings::save_app_settings(
         &app,
         settings_folder,
@@ -69,6 +76,7 @@ fn save_app_settings(
         color_mode,
         toolbar_labels,
         run_at_startup,
+        minutes,
     )?;
     if let Some(expansion) = app.try_state::<Expansion>() {
         expansion.load_from_settings();
@@ -600,6 +608,11 @@ fn launcher_hide(launcher: tauri::State<'_, launcher::Launcher>) {
 }
 
 #[tauri::command]
+fn launcher_hide_if_outside(launcher: tauri::State<'_, launcher::Launcher>) {
+    launcher.hide_if_outside();
+}
+
+#[tauri::command]
 fn launcher_show(launcher: tauri::State<'_, launcher::Launcher>) {
     launcher.show();
 }
@@ -851,6 +864,8 @@ pub fn run() {
         // Tao registers for raw input while a window is focused, and that
         // registration stops Windows low-level hotkeys from receiving keys in
         // this window. Filtering device events removes that registration.
+        // Text expansion watches the keyboard the same way, and pauses that
+        // watch while one of this app's windows is in front.
         .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == "--background") {
@@ -863,13 +878,17 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if expansion::is_quitting() {
-                    return;
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if expansion::is_quitting() {
+                        return;
+                    }
+                    api.prevent_close();
+                    // The vault stays unlocked in the tray. It locks on quit, a manual lock, or after the lock time in settings.
+                    let _ = window.hide();
                 }
-                api.prevent_close();
-                // The vault stays unlocked in the tray. It locks on quit, a manual lock, or after 12 hours.
-                let _ = window.hide();
+                WindowEvent::Focused(_) => expansion::sync_raw_keyboard(),
+                _ => {}
             }
         })
         .setup(|app| {
@@ -1035,6 +1054,7 @@ pub fn run() {
             launcher_query,
             launcher_run,
             launcher_hide,
+            launcher_hide_if_outside,
             launcher_show,
             launcher_refresh_apps,
             hotkeys_recording,

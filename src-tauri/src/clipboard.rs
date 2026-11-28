@@ -760,8 +760,8 @@ fn write_toast_shortcut() -> Result<(), String> {
     if existed {
         let _ = unsafe { file.Load(&path_name, STGM_READWRITE) };
     }
-    let exe = std::env::current_exe()
-        .map_err(|error| format!("Couldn't find this program: {error}"))?;
+    let exe =
+        std::env::current_exe().map_err(|error| format!("Couldn't find this program: {error}"))?;
     unsafe { link.SetPath(&HSTRING::from(exe.to_string_lossy().as_ref())) }
         .map_err(|error| format!("Couldn't point the shortcut at this program: {error}"))?;
     let _ = unsafe { link.SetDescription(&HSTRING::from("ce-desktop-tools")) };
@@ -795,7 +795,9 @@ fn write_toast_shortcut() -> Result<(), String> {
 
 /// A `VT_LPWSTR` the shell is allowed to free. The text is allocated with `CoTaskMemAlloc`.
 #[cfg(windows)]
-fn app_id_variant(text: &str) -> Result<windows::Win32::System::Com::StructuredStorage::PROPVARIANT, String> {
+fn app_id_variant(
+    text: &str,
+) -> Result<windows::Win32::System::Com::StructuredStorage::PROPVARIANT, String> {
     use windows::Win32::System::Com::CoTaskMemAlloc;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Variant::VT_LPWSTR;

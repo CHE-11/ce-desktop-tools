@@ -7,17 +7,21 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GWL_EXSTYLE, GetCursorPos, MONITORINFOF_PRIMARY, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT,
-    HWND_TOPMOST, IsWindow, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
-    WDA_EXCLUDEFROMCAPTURE, WM_NCHITTEST, WS_EX_TRANSPARENT,
+    EnumChildWindows, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT,
+    HWND_TOPMOST, IsWindow, IsWindowVisible, MONITORINFOF_PRIMARY, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_NCHITTEST, WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -87,7 +91,11 @@ pub fn screens() -> Vec<Screen> {
         );
     }
     found.sort_by_key(|(primary, screen)| (!*primary, screen.bounds.x, screen.bounds.y));
-    found.into_iter().map(|(_, screen)| screen).take(MAX_STAGES).collect()
+    found
+        .into_iter()
+        .map(|(_, screen)| screen)
+        .take(MAX_STAGES)
+        .collect()
 }
 
 unsafe extern "system" fn collect_monitor(
@@ -208,7 +216,11 @@ fn fit_stages(app: &AppHandle, list: &[Screen]) -> Result<(), String> {
     for (index, screen) in list.iter().enumerate() {
         let window = match app.get_webview_window(&label(index)) {
             Some(window) => window,
-            None => build(app, &label(index), &format!("window.__PRESENT_STAGE__ = {index}"))?,
+            None => build(
+                app,
+                &label(index),
+                &format!("window.__PRESENT_STAGE__ = {index}"),
+            )?,
         };
         place(&window, screen.bounds);
     }

@@ -23,6 +23,7 @@ export function saveAppSettings(input: {
   colorMode: string;
   toolbarLabels: boolean;
   runAtStartup: boolean;
+  vaultLockMinutes: number;
 }) {
   return invoke<AppSettings>("save_app_settings", input);
 }

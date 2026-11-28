@@ -1,6 +1,8 @@
+import { listen } from "@tauri-apps/api/event";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import type { AppSettings } from "../../../../../types/app";
+import type { ExpansionState } from "../../../../../types/expansion";
 import {
   applyAppearance,
   normalizeColorMode,
@@ -11,6 +13,7 @@ import {
   type ThemeId,
 } from "../../../lib/appearance";
 import { appExecutable, appSettings, appVersion, previewAppSettings, revealPath, saveAppSettings } from "../../../lib/app-client";
+import { expansionState } from "../../../lib/expansion-client";
 import { cn } from "../../../lib/cn";
 import { messageOf, pickedFolderPath } from "../../../lib/message";
 import { normalizeDensity, publishDensity, readDensity } from "../../../lib/density";
@@ -19,6 +22,7 @@ import { publishZoom, readZoom } from "../../../lib/zoom";
 import { Button } from "../../Button";
 import { Dialog } from "../Dialog";
 import { AppearanceSettingsTab } from "./AppearanceSettingsTab";
+import { clampVaultLockMinutes } from "../../../lib/vault-lock";
 import { VaultSettingsTab } from "./VaultSettingsTab";
 
 type SettingsDialogProps = {
@@ -39,6 +43,7 @@ type SettingsSnapshot = {
   colorMode: ColorMode;
   toolbarLabels: boolean;
   runAtStartup: boolean;
+  vaultLockMinutes: number;
 };
 
 const TABS: { id: SettingsTab; label: string }[] = [
@@ -54,7 +59,8 @@ function sameSettings(left: SettingsSnapshot, right: SettingsSnapshot) {
     left.theme === right.theme &&
     left.colorMode === right.colorMode &&
     left.toolbarLabels === right.toolbarLabels &&
-    left.runAtStartup === right.runAtStartup
+    left.runAtStartup === right.runAtStartup &&
+    left.vaultLockMinutes === right.vaultLockMinutes
   );
 }
 
@@ -71,6 +77,8 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
   const [colorMode, setColorMode] = useState<ColorMode>(readAppearance().colorMode);
   const [toolbarLabels, setToolbarLabels] = useState(readToolbarLabels);
   const [runAtStartup, setRunAtStartup] = useState(false);
+  const [vaultLockMinutes, setVaultLockMinutes] = useState(clampVaultLockMinutes(12 * 60));
+  const [vaultLocked, setVaultLocked] = useState(true);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<SettingsSnapshot | null>(null);
@@ -118,6 +126,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               colorMode: normalizeColorMode(settings.colorMode),
               toolbarLabels: settings.toolbarLabels,
               runAtStartup: settings.runAtStartup,
+              vaultLockMinutes: clampVaultLockMinutes(settings.vaultLockMinutes),
             }
           : {
               folder: settings.settingsFolder,
@@ -127,6 +136,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               colorMode: appearance.colorMode,
               toolbarLabels: readToolbarLabels(),
               runAtStartup: settings.runAtStartup,
+              vaultLockMinutes: clampVaultLockMinutes(settings.vaultLockMinutes),
             };
         setFolder(snapshot.folder);
         setWarning(settings.warning);
@@ -138,6 +148,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
         setZoom(snapshot.zoom);
         setDensity(snapshot.density);
         setToolbarLabels(snapshot.toolbarLabels);
+        setVaultLockMinutes(snapshot.vaultLockMinutes);
         setLoaded(snapshot);
         if (settings.shared) {
           publishAppearance(snapshot.theme, snapshot.colorMode);
@@ -159,6 +170,45 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       cancelled = true;
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    setVaultLocked(true);
+    void expansionState()
+      .then((state) => {
+        if (!cancelled) {
+          setVaultLocked(state.locked);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVaultLocked(true);
+        }
+      });
+    void listen<ExpansionState>("expansion-changed", (event) => {
+      setVaultLocked(event.payload.locked);
+    }).then((stop) => {
+      if (cancelled) {
+        stop();
+        return;
+      }
+      unlisten = stop;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (vaultLocked && loaded) {
+      setVaultLockMinutes(loaded.vaultLockMinutes);
+    }
+  }, [vaultLocked, loaded]);
 
   const restore = () => {
     publishAppearance(opened.current.theme, opened.current.colorMode);
@@ -213,6 +263,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
         colorMode,
         toolbarLabels,
         runAtStartup,
+        vaultLockMinutes,
       });
       publishAppearance(saved.theme, saved.colorMode);
       publishZoom(saved.fontZoom);
@@ -230,7 +281,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
   const busy = loading || saving;
   const dirty =
     loaded !== null &&
-    !sameSettings(loaded, { folder, zoom, density, theme, colorMode, toolbarLabels, runAtStartup });
+    !sameSettings(loaded, { folder, zoom, density, theme, colorMode, toolbarLabels, runAtStartup, vaultLockMinutes });
 
   const tabs = (
     <div id="settings-tabs" role="tablist" aria-label="Settings sections" className="flex gap-1">
@@ -293,10 +344,13 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               exePath={exePath}
               folder={folder}
               runAtStartup={runAtStartup}
+              vaultLockMinutes={vaultLockMinutes}
+              vaultLocked={vaultLocked}
               warning={warning}
               onFolderChange={setFolder}
               onFolderCommit={() => void commitFolder(folder)}
               onRunAtStartupChange={setRunAtStartup}
+              onVaultLockMinutesChange={setVaultLockMinutes}
               onBrowse={() => void browse()}
               onClearFolder={() => {
                 setFolder("");

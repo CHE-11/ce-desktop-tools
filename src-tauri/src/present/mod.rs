@@ -234,7 +234,9 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
     }
     let file = settings();
     {
-        let mut slot = SESSION.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut slot = SESSION
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *slot = Some(LiveSession {
             tool: "spotlight".into(),
             cursor: file.cursor,
@@ -472,9 +474,8 @@ pub fn on_escape(app: &AppHandle) {
         .lock()
         .ok()
         .and_then(|slot| {
-            slot.as_ref().map(|live| {
-                live.tool == "cursor" && live.cursor == "crosshair" && !live.placing
-            })
+            slot.as_ref()
+                .map(|live| live.tool == "cursor" && live.cursor == "crosshair" && !live.placing)
         })
         .unwrap_or(true);
     if at_rest {

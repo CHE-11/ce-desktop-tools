@@ -7,9 +7,9 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Webv
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetWindowRect, HTTRANSPARENT, HWND_TOPMOST, IsWindowVisible,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity, SetWindowPos,
-    WDA_EXCLUDEFROMCAPTURE, WM_NCHITTEST,
+    EnumChildWindows, GetWindowRect, HTTRANSPARENT, HWND_TOPMOST, IsWindowVisible, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE,
+    WM_NCHITTEST,
 };
 use windows::core::BOOL;
 
@@ -96,7 +96,10 @@ pub fn move_camera(app: &AppHandle, target: &Target, corner: &str) -> Result<(),
         return Ok(());
     };
     let scale = window.scale_factor().unwrap_or(1.0);
-    let size = ((160.0 * scale).round() as i32).min(rect.width / 2).min(rect.height / 2).max(64);
+    let size = ((160.0 * scale).round() as i32)
+        .min(rect.width / 2)
+        .min(rect.height / 2)
+        .max(64);
     let margin = (20.0 * scale).round() as i32;
     let (x, y) = match corner {
         "bottom-right" => (
@@ -214,7 +217,13 @@ fn place(app: &AppHandle, target: &Target, rect: Option<&ScreenRect>, camera: bo
 }
 
 /// Bottom center of the picture. A region keeps its controls just outside when the screen has room.
-fn controls_spot(target: &Target, rect: &ScreenRect, width: i32, height: i32, gap: i32) -> (i32, i32) {
+fn controls_spot(
+    target: &Target,
+    rect: &ScreenRect,
+    width: i32,
+    height: i32,
+    gap: i32,
+) -> (i32, i32) {
     let x = rect.x + (rect.width - width) / 2;
     let inside = (x, rect.y + rect.height - height - gap * 3);
     if target.region.is_none() {

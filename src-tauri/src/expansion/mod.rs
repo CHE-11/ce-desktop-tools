@@ -8,15 +8,24 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
 
-/// An unlock lasts this long. Hiding the window to the tray does not lock the vault or pause this.
-const UNLOCK_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
-
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+/// How long the current unlock lasts. Hiding the window to the tray does not lock the vault or pause this.
+fn unlock_limit(app: &AppHandle) -> Duration {
+    let minutes = crate::app_settings::vault_lock_minutes(app);
+    Duration::from_secs(u64::from(minutes).saturating_mul(60))
+}
+
 use hook::{HookHealth, HookState};
 pub use store::Snippet;
+
+/// Raw keyboard input blocks this process's low-level hotkey hook while one of
+/// our windows is in front. Pause it then, and resume it for other apps.
+pub fn sync_raw_keyboard() {
+    hook::sync_raw_keyboard();
+}
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -722,7 +731,7 @@ impl Expansion {
 
     fn arm_unlock_timer(&self) {
         let epoch = self.inner.unlock_epoch.fetch_add(1, Ordering::AcqRel) + 1;
-        let deadline = SystemTime::now() + UNLOCK_LIMIT;
+        let deadline = SystemTime::now() + unlock_limit(&self.inner.app);
         if let Ok(mut slot) = self.inner.unlock_deadline.lock() {
             *slot = Some(deadline);
         }
@@ -1255,13 +1264,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unlock_lasts_twelve_hours() {
+    fn unlock_lasts_the_configured_limit() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let deadline = now + UNLOCK_LIMIT;
+        let limit = Duration::from_secs(
+            u64::from(crate::app_settings::DEFAULT_VAULT_LOCK_MINUTES).saturating_mul(60),
+        );
+        let deadline = now + limit;
         assert_eq!(
             remaining_lock_seconds(false, Some(deadline), now),
-            Some(12 * 60 * 60)
+            Some(limit.as_secs())
         );
+        assert_eq!(limit.as_secs(), 12 * 60 * 60);
     }
 
     #[test]
