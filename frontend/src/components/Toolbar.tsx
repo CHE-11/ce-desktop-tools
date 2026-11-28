@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Lock, Maximize, Minimize, Pause, Pin, Play, Settings, Unlock, X } from "lucide-react";
+import { Lock, Minimize, Minus, Pause, Pin, Play, Settings, Square, Unlock, X } from "lucide-react";
 import type { MouseEvent } from "react";
 import { launcherShow } from "../lib/launcher-client";
 import { Button } from "./Button";
@@ -16,6 +16,7 @@ type ToolbarProps = {
   onLock: () => void;
   onSettings: () => void;
   onMaximize: () => void;
+  onMinimize: () => void;
   onClose: () => void;
   maximized: boolean;
 };
@@ -32,7 +33,7 @@ function onToolbarMouseDown(event: MouseEvent<HTMLElement>) {
   void getCurrentWindow().startDragging();
 }
 
-export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onClose, maximized }: ToolbarProps) {
+export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onMinimize, onClose, maximized }: ToolbarProps) {
   return (
     <header
       id="app-toolbar"
@@ -120,11 +121,15 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
           <Pin id="toolbar-pin-icon" className={pinned ? "size-4 text-violet-300" : "size-4"} aria-hidden="true" />
         </Button>
 
+        <Button id="toolbar-minimize" variant="ghost" size="sm" title="Minimize" onClick={onMinimize}>
+          <Minus id="toolbar-minimize-icon" className="size-4" aria-hidden="true" />
+        </Button>
+
         <Button id="toolbar-maximize" variant="ghost" size="sm" title={maximized ? "Unmaximize" : "Maximize"} onClick={onMaximize}>
           {maximized ? (
             <Minimize id="toolbar-maximize-icon-unmaximized" className="size-4" aria-hidden="true" />
           ) : (
-            <Maximize id="toolbar-maximize-icon-maximized" className="size-4" aria-hidden="true" />
+            <Square id="toolbar-maximize-icon-maximized" className="size-4" aria-hidden="true" />
           )}
         </Button>
 

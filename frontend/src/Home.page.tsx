@@ -59,6 +59,10 @@ function closeMainWindow() {
   return getCurrentWindow().close();
 }
 
+function minimizeMainWindow() {
+  return getCurrentWindow().minimize();
+}
+
 const EMPTY_EXPANSION: ExpansionState = {
   settingsFolder: "",
   snippets: [],
@@ -295,6 +299,7 @@ export function HomePage() {
         onTogglePin={() => void togglePinned()}
         onLock={() => void lock()}
         onSettings={() => setSettingsOpen(true)}
+        onMinimize={() => void minimizeMainWindow()}
         onMaximize={() => void toggleMaximized()}
         onClose={() => void closeMainWindow()}
         maximized={maximized}
