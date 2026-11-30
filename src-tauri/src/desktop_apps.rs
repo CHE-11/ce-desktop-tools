@@ -24,12 +24,31 @@ pub struct DesktopApp {
 pub fn list() -> Result<Vec<DesktopApp>, String> {
     let desktop = desktop_dir()?;
     let apps = apps_or_refresh()?;
+    enrich(&desktop, apps)
+}
+
+/// Re-read Start menu apps and rebuild publisher/version/icon facts.
+pub fn refresh_list() -> Result<Vec<DesktopApp>, String> {
+    crate::launcher::apps::refresh();
+    crate::desktop_app_details::invalidate();
+    let desktop = desktop_dir()?;
+    let apps = crate::launcher::apps::snapshot();
+    if apps.is_empty() {
+        return Err("Couldn't list Start menu apps.".into());
+    }
+    enrich(&desktop, apps)
+}
+
+fn enrich(
+    desktop: &Path,
+    apps: Vec<crate::launcher::apps::AppEntry>,
+) -> Result<Vec<DesktopApp>, String> {
     let facts = crate::desktop_app_details::facts_for(&apps);
     Ok(apps
         .into_iter()
         .zip(facts)
         .map(|(app, facts)| {
-            let on_desktop = shortcut_path(&desktop, &app.name).exists();
+            let on_desktop = shortcut_path(desktop, &app.name).exists();
             DesktopApp {
                 name: app.name,
                 app_id: app.app_id,

@@ -44,6 +44,17 @@ pub fn facts_for(apps: &[AppEntry]) -> Vec<AppFacts> {
     }
 }
 
+/// Drop the Start-menu and package indexes so the next `facts_for` rebuilds them.
+pub fn invalidate() {
+    #[cfg(windows)]
+    {
+        let mut guard = CACHE.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(cache) = guard.as_mut() {
+            cache.ready = false;
+        }
+    }
+}
+
 #[cfg(not(windows))]
 fn empty_facts(kind: &str) -> AppFacts {
     AppFacts {

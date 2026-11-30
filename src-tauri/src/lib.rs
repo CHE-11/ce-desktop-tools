@@ -636,6 +636,13 @@ async fn desktop_apps() -> Result<Vec<desktop_apps::DesktopApp>, String> {
 }
 
 #[tauri::command]
+async fn desktop_apps_refresh() -> Result<Vec<desktop_apps::DesktopApp>, String> {
+    tauri::async_runtime::spawn_blocking(desktop_apps::refresh_list)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn desktop_app_add(name: String, app_id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || desktop_apps::add(&name, &app_id))
         .await
@@ -1083,6 +1090,7 @@ pub fn run() {
             color_picker_pick,
             color_picker_open_editor,
             desktop_apps,
+            desktop_apps_refresh,
             desktop_app_add,
             folder_rules_state,
             folder_rules_save,
