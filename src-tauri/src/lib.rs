@@ -891,6 +891,9 @@ pub fn run() {
     // be first so a later launch from the taskbar exits before it can add
     // another tray icon.
     tauri::Builder::default()
+        // The terminal panel invokes `terminal_list` as soon as the window loads,
+        // which can happen while `setup` is still running. Register this first.
+        .manage(terminal::Terminals::default())
         // Tao registers for raw input while a window is focused, and that
         // registration stops Windows low-level hotkeys from receiving keys in
         // this window. Filtering device events removes that registration.
@@ -1015,7 +1018,6 @@ pub fn run() {
             app.manage(present::Present::start(app.handle().clone()));
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
-            app.manage(terminal::Terminals::default());
             app.manage(storage::Storage::default());
             if let Ok(settings) = app_settings::app_settings(app.handle()) {
                 if let Err(error) = startup::sync_run_at_startup(settings.run_at_startup) {
