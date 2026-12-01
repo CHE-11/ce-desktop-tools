@@ -16,9 +16,14 @@ export type AppSettings = {
   vaultLockMinutes: number;
 };
 
+/** File extension that picks which shell can run the script. */
+export type TerminalScriptExtension = "ps1" | "cmd" | "bat";
+
 export type TerminalScript = {
   id: string;
   name: string;
+  /** Without the leading dot — `ps1` for PowerShell, `cmd`/`bat` for Command Prompt. */
+  extension: TerminalScriptExtension;
   body: string;
 };
 

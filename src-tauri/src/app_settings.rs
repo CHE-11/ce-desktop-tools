@@ -217,11 +217,15 @@ struct PortableFile {
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
 const DEFAULT_TERMINAL_FONT: u32 = 14;
 
+const TERMINAL_SCRIPT_EXTENSIONS: &[&str] = &["ps1", "cmd", "bat"];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TerminalScript {
     pub id: String,
     pub name: String,
+    /// Without the leading dot — `ps1` for PowerShell, `cmd`/`bat` for Command Prompt.
+    pub extension: String,
     pub body: String,
 }
 
@@ -230,6 +234,7 @@ impl Default for TerminalScript {
         Self {
             id: String::new(),
             name: String::new(),
+            extension: "ps1".into(),
             body: String::new(),
         }
     }
@@ -274,6 +279,16 @@ impl TerminalSettings {
             if script.name.is_empty() {
                 script.name = "Untitled".into();
             }
+            let extension = script
+                .extension
+                .trim()
+                .trim_start_matches('.')
+                .to_ascii_lowercase();
+            script.extension = if TERMINAL_SCRIPT_EXTENSIONS.contains(&extension.as_str()) {
+                extension
+            } else {
+                "ps1".into()
+            };
             script.body = script.body.replace("\r\n", "\n").replace('\r', "\n");
         }
     }

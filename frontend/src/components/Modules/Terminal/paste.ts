@@ -51,6 +51,11 @@ export function changeDirectory(folder: string, shell: ShellKind) {
   return `\x1bSet-Location -LiteralPath '${folder.replace(/'/g, "''")}'\r`;
 }
 
+/** PSReadLine treats bracketed paste as one insert; raw \r/\n keyfeeds mis-handle multi-line scripts. */
+function powershellBracketedPaste(script: string) {
+  return `\x1b[200~${script}\x1b[201~\r`;
+}
+
 /**
  * The chunks to send for a paste. Line mode sends one command per chunk.
  * Block mode sends one chunk that the shell runs together.
@@ -58,12 +63,15 @@ export function changeDirectory(folder: string, shell: ShellKind) {
 export function pasteChunks(text: string, mode: PasteMode, shell: ShellKind): string[] {
   const lines = pasteLines(text);
   if (mode === "lines") {
+    if (shell !== "cmd" && lines.length > 1) {
+      // Multi-line PowerShell must go in as one paste or PSReadLine mangles it.
+      return [powershellBracketedPaste(lines.join("\n"))];
+    }
     return lines.map((line) => `${line}\r`);
   }
   if (shell === "cmd") {
     const commands = lines.map((line) => line.trim()).filter(Boolean);
     return [`${commands.join(" & ")}\r`];
   }
-  // PSReadLine keeps reading while braces are open, so the block runs once when it closes.
-  return [`& {\r${lines.join("\r")}\r}\r`];
+  return [powershellBracketedPaste(`& {\n${lines.join("\n")}\n}`)];
 }

@@ -1,8 +1,8 @@
 import { Pipette } from "lucide-react";
 import { useCallback, useState } from "react";
-import { colorPickerPick } from "../../../lib/color-picker-client";
-import { messageOf } from "../../../lib/message";
-import { Button } from "../../Button";
+import { colorPickerPick } from "../../lib/color-picker-client";
+import { messageOf } from "../../lib/message";
+import { Button } from "../Button";
 
 export function ColorPickerAction() {
   const [busy, setBusy] = useState(false);

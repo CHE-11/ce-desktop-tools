@@ -1,8 +1,9 @@
 //! Keeps the computer and the display awake until it is turned off.
 //!
 //! `SetThreadExecutionState` belongs to the thread that calls it, so one
-//! thread holds the request and clears it when its channel closes. Nothing is
-//! saved: a synced settings folder must not keep a second machine awake.
+//! thread holds the request and clears it when its channel closes. Each launch
+//! turns it on. Nothing is saved: a synced settings folder must not keep a
+//! second machine awake, and turning it off lasts until this process exits.
 
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};

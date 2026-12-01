@@ -2,7 +2,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ClipboardCopy, Copy, Eraser, FolderOpen, Minus, Plus, ScrollText, Search, Shield, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TerminalScript, TerminalSettings } from "../../../../../types/app";
+import type { TerminalScript, TerminalScriptExtension, TerminalSettings } from "../../../../../types/app";
 import type { ShellInfo, ShellKind, TerminalSession } from "../../../../../types/terminal";
 import { cn } from "../../../lib/cn";
 import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
@@ -15,6 +15,7 @@ import {
   terminalShells,
   terminalSpawn,
   terminalWrite,
+  waitForTerminalOutput,
 } from "../../../lib/terminal-client";
 import { Button } from "../../Button";
 import { changeDirectory, quotePath, PasteMode, pasteChunks, isMultiline, normalizePaste } from "./paste";
@@ -36,6 +37,20 @@ const LINE_DELAY_MS = 60;
 const SELECT = "h-7 rounded-md border border-zinc-700 bg-zinc-950 px-1.5 text-xs text-zinc-100";
 
 type Tab = TerminalSession & { exited: boolean };
+
+function shellMatchesExtension(shell: ShellKind, extension: TerminalScriptExtension) {
+  if (extension === "cmd" || extension === "bat") {
+    return shell === "cmd";
+  }
+  return shell === "powershell" || shell === "pwsh";
+}
+
+function shellForExtension(extension: TerminalScriptExtension, preferred: ShellKind): ShellKind {
+  if (extension === "cmd" || extension === "bat") {
+    return "cmd";
+  }
+  return preferred === "pwsh" ? "pwsh" : "powershell";
+}
 
 type Props = {
   active: boolean;
@@ -129,18 +144,21 @@ export function TerminalTool({ active }: Props) {
   }, []);
 
   const openTab = useCallback(
-    async (shell: ShellKind, folder: string | null, admin: boolean) => {
+    async (shell: ShellKind, folder: string | null, admin: boolean): Promise<Tab | null> => {
       try {
         const result = await terminalSpawn(shell, folder, 120, 30, admin);
         setError(null);
         if (result.kind === "externalWindow") {
           flash("Opened an elevated shell in a new window.");
-          return;
+          return null;
         }
-        setTabs((current) => [...current, { ...result.session, exited: false }]);
-        setActiveId(result.session.id);
+        const tab = { ...result.session, exited: false };
+        setTabs((current) => [...current, tab]);
+        setActiveId(tab.id);
+        return tab;
       } catch (caught) {
         setError(messageOf(caught));
+        return null;
       }
     },
     [flash],
@@ -248,20 +266,47 @@ export function TerminalTool({ active }: Props) {
   const currentView = () => (current ? views.current.get(current.id) : undefined);
   const pasteTab = paste ? tabs.find((tab) => tab.id === paste.tabId) : undefined;
 
-  function runScript(body: string) {
-    if (!current || current.exited) {
-      setError("Open a terminal tab before running a script.");
+  function pasteModeForScript(text: string): PasteMode {
+    // Saved scripts are intentional runs — send as one block when multi-line.
+    return isMultiline(text) ? "block" : "lines";
+  }
+
+  function runInTab(tab: Tab, text: string, mode: PasteMode = "lines", confirm = true) {
+    setActiveId(tab.id);
+    if (confirm && isMultiline(text) && settings.confirmMultilinePaste) {
+      setPaste({ text, tabId: tab.id });
       return;
     }
+    void sendPaste(tab, text, mode);
+  }
+
+  function runScript(body: string, extension: TerminalScriptExtension) {
     const text = normalizePaste(body, false);
     if (!text.trim()) {
       return;
     }
-    if (isMultiline(text) && settings.confirmMultilinePaste) {
-      setPaste({ text, tabId: current.id });
+    const match =
+      current && !current.exited && shellMatchesExtension(current.shell, extension)
+        ? current
+        : (tabs.find((tab) => !tab.exited && shellMatchesExtension(tab.shell, extension)) ?? null);
+    if (match) {
+      runInTab(match, text, pasteModeForScript(text), false);
       return;
     }
-    void sendPaste(current, text, "lines");
+    const shell = shellForExtension(extension, settings.defaultShell);
+    void (async () => {
+      const tab = await openTab(shell, cwd, asAdmin);
+      if (!tab) {
+        if (asAdmin) {
+          setError(`Opened an elevated ${shell} window. Paste the script there, or turn Admin off to run it in-app.`);
+        }
+        return;
+      }
+      // PowerShell is slow to show a prompt; writing earlier drops the script.
+      await waitForTerminalOutput(tab.id, shell === "cmd" ? 1500 : 4000);
+      await sleep(LINE_DELAY_MS);
+      runInTab(tab, text, pasteModeForScript(text), false);
+    })();
   }
 
   return (
@@ -516,12 +561,7 @@ export function TerminalTool({ active }: Props) {
           ) : null}
         </div>
         {settings.showScripts ? (
-          <ScriptsPanel
-            scripts={settings.scripts}
-            canRun={Boolean(current && !current.exited)}
-            onSave={saveScripts}
-            onRun={runScript}
-          />
+          <ScriptsPanel scripts={settings.scripts} onSave={saveScripts} onRun={runScript} />
         ) : null}
       </div>
       {paste && pasteTab ? (

@@ -16,6 +16,7 @@ mod file_associations;
 mod folder_rules;
 mod hotkeys;
 mod launcher;
+mod mega_sync;
 mod megaclip_script;
 mod misspell;
 mod overlay;
@@ -274,6 +275,21 @@ fn app_executable() -> Result<String, String> {
 #[tauri::command]
 fn megaclip_running() -> bool {
     megaclip_script::running()
+}
+
+#[tauri::command]
+fn mega_sync_watch() -> bool {
+    mega_sync::is_on()
+}
+
+#[tauri::command]
+fn mega_sync_running() -> bool {
+    mega_sync::running()
+}
+
+#[tauri::command]
+fn set_mega_sync_watch(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
+    mega_sync::set(&app, on)
 }
 
 #[tauri::command]
@@ -922,13 +938,21 @@ pub fn run() {
             let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", "Pause expansion", true, None::<&str>)?;
             let awake =
-                MenuItem::with_id(app, "stay-awake", "Stay awake: off", true, None::<&str>)?;
+                MenuItem::with_id(app, "stay-awake", "Stay awake: on", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &pause, &awake, &quit])?;
             if let Some(expansion) = app.try_state::<Expansion>() {
                 expansion.set_pause_item(pause);
             }
             stay_awake::set_tray_item(awake);
+            // Both start with the process. They are not written to the settings
+            // folder, so a synced copy does not change another machine.
+            if let Err(error) = stay_awake::set(app.handle(), true) {
+                eprintln!("ce-desktop-tools Stay Awake did not start: {error}");
+            }
+            if let Err(error) = mega_sync::set(app.handle(), true) {
+                eprintln!("ce-desktop-tools MEGA Sync watch did not start: {error}");
+            }
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
             TrayIconBuilder::with_id("tray")
                 .icon(tray_icon)
@@ -1028,6 +1052,9 @@ pub fn run() {
             megaclip_running,
             run_megaclip,
             stop_megaclip,
+            mega_sync_watch,
+            mega_sync_running,
+            set_mega_sync_watch,
             expansion_state,
             save_expansions,
             create_vault_pin,

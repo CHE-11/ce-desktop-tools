@@ -4,18 +4,18 @@ import { applyAppearance, readAppearance } from "./lib/appearance";
 import { installDevConsole } from "./lib/dev-feedback";
 import { applyFontFamily, readFontFamily } from "./lib/font-family";
 import { applySidebarZoom, applyZoom, readSidebarZoom, readZoom } from "./lib/zoom";
-import { LauncherWindow } from "./components/Tools/Launcher/LauncherWindow";
-import { PantherbarBar } from "./components/Tools/Pantherbar/PantherbarBar";
+import { LauncherWindow } from "./components/Modules/Launcher/LauncherWindow";
+import { PantherbarBar } from "./components/Modules/Pantherbar/PantherbarBar";
 import { HomePage } from "./Home.page";
 import "./index.css";
 import { applyDensity, applySidebarDensity, readDensity, readSidebarDensity } from "./lib/density";
-import { ColorEditorWindow } from "./components/Tools/ColorPicker/ColorEditorWindow";
-import { RulerToolbar } from "./components/Tools/ScreenRuler/RulerToolbar";
-import { PresentPalette } from "./components/Tools/Present/PresentPalette";
-import { PresentStageWindow } from "./components/Tools/Present/PresentStageWindow";
-import { RecordCamera } from "./components/Tools/Record/RecordCamera";
-import { RecordControls } from "./components/Tools/Record/RecordControls";
-import { RecordDraw } from "./components/Tools/Record/RecordDraw";
+import { ColorEditorWindow } from "./components/Modules/ColorPicker/ColorEditorWindow";
+import { RulerToolbar } from "./components/Modules/ScreenRuler/RulerToolbar";
+import { PresentPalette } from "./components/Modules/Present/PresentPalette";
+import { PresentStageWindow } from "./components/Modules/Present/PresentStageWindow";
+import { RecordCamera } from "./components/Modules/Record/RecordCamera";
+import { RecordControls } from "./components/Modules/Record/RecordControls";
+import { RecordDraw } from "./components/Modules/Record/RecordDraw";
 
 if (import.meta.env.DEV) {
   installDevConsole();

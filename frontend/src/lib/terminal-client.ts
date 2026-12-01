@@ -62,7 +62,19 @@ type ExitSink = (code: number | null) => void;
 const outputSinks = new Map<string, OutputSink>();
 const exitSinks = new Map<string, ExitSink>();
 const pendingOutput = new Map<string, string[]>();
+const readyWaiters = new Map<string, Array<() => void>>();
 let started = false;
+
+function wakeReady(id: string) {
+  const waiters = readyWaiters.get(id);
+  if (!waiters || waiters.length === 0) {
+    return;
+  }
+  readyWaiters.delete(id);
+  for (const wake of waiters) {
+    wake();
+  }
+}
 
 function ensureListening() {
   if (started) {
@@ -73,11 +85,14 @@ function ensureListening() {
     const sink = outputSinks.get(payload.id);
     if (sink) {
       sink(payload.data);
-      return;
+    } else {
+      const queued = pendingOutput.get(payload.id) ?? [];
+      queued.push(payload.data);
+      pendingOutput.set(payload.id, queued);
     }
-    const queued = pendingOutput.get(payload.id) ?? [];
-    queued.push(payload.data);
-    pendingOutput.set(payload.id, queued);
+    if (payload.data.length > 0) {
+      wakeReady(payload.id);
+    }
   });
   void listen<TerminalExitEvent>("terminal-exit", ({ payload }) => {
     exitSinks.get(payload.id)?.(payload.code);
@@ -85,6 +100,35 @@ function ensureListening() {
 }
 
 ensureListening();
+
+/** Resolves once the session has printed something (prompt), or after `timeoutMs`. */
+export function waitForTerminalOutput(id: string, timeoutMs = 3000) {
+  ensureListening();
+  if ((pendingOutput.get(id) ?? []).some((chunk) => chunk.length > 0)) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const timer = window.setTimeout(() => {
+      const list = readyWaiters.get(id);
+      if (list) {
+        const next = list.filter((wake) => wake !== finish);
+        if (next.length > 0) {
+          readyWaiters.set(id, next);
+        } else {
+          readyWaiters.delete(id);
+        }
+      }
+      resolve();
+    }, timeoutMs);
+    function finish() {
+      window.clearTimeout(timer);
+      resolve();
+    }
+    const list = readyWaiters.get(id) ?? [];
+    list.push(finish);
+    readyWaiters.set(id, list);
+  });
+}
 
 /** Routes a session's output to `onOutput`, including output that arrived before it attached. */
 export function attachTerminal(id: string, onOutput: OutputSink, onExit: ExitSink) {

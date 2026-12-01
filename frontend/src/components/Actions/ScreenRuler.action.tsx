@@ -1,8 +1,8 @@
 import { RulerDimensionLine } from "lucide-react";
 import { useCallback, useState } from "react";
-import { messageOf } from "../../../lib/message";
-import { screenRulerOpen } from "../../../lib/screen-ruler-client";
-import { Button } from "../../Button";
+import { messageOf } from "../../lib/message";
+import { screenRulerOpen } from "../../lib/screen-ruler-client";
+import { Button } from "../Button";
 
 export function ScreenRulerAction() {
   const [busy, setBusy] = useState(false);
