@@ -21,6 +21,7 @@ import { Pantherbar } from "./components/Modules/Pantherbar/Pantherbar";
 import { AlwaysOnTop } from "./components/Modules/AlwaysOnTop";
 import { FolderRules } from "./components/Modules/FolderRules";
 import { Processes } from "./components/Modules/Processes";
+import { StorageOptimizer } from "./components/Modules/StorageOptimizer/StorageOptimizer";
 import { AppCalls } from "./components/Modules/AppCalls";
 import { FileTools } from "./components/Modules/FileTools";
 import { AddToDesktop } from "./components/Modules/AddToDesktop";
@@ -363,6 +364,7 @@ export function HomePage() {
           {tool === "present" ? <Present /> : null}
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {tool === "processes" ? <Processes /> : null}
+          {tool === "storage" ? <StorageOptimizer /> : null}
           {tool === "network-explorer" ? <AppCalls /> : null}
           {tool === "file-tools" ? <FileTools /> : null}
           {tool === "add-to-desktop" ? <AddToDesktop /> : null}

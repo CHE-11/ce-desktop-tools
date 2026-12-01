@@ -30,6 +30,7 @@ mod screen_capture;
 mod screen_ruler;
 mod startup;
 mod stay_awake;
+mod storage;
 mod taskbar;
 mod terminal;
 mod update;
@@ -1016,6 +1017,7 @@ pub fn run() {
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(terminal::Terminals::default());
+            app.manage(storage::Storage::default());
             if let Ok(settings) = app_settings::app_settings(app.handle()) {
                 if let Err(error) = startup::sync_run_at_startup(settings.run_at_startup) {
                     eprintln!("ce-desktop-tools startup setting was not applied: {error}");
@@ -1145,6 +1147,26 @@ pub fn run() {
             port_owners,
             file_lockers,
             app_calls,
+            storage::commands::storage_drives,
+            storage::commands::storage_is_admin,
+            storage::commands::storage_relaunch_admin,
+            storage::commands::storage_scan_start,
+            storage::commands::storage_scan_cancel,
+            storage::commands::storage_scan_status,
+            storage::commands::storage_children,
+            storage::commands::storage_largest_files,
+            storage::commands::storage_old_files,
+            storage::commands::storage_extensions,
+            storage::commands::storage_dev_junk,
+            storage::commands::storage_junk_list,
+            storage::commands::storage_clean_junk,
+            storage::commands::storage_remove,
+            storage::commands::storage_empty_recycle_bin,
+            storage::commands::storage_dupes_start,
+            storage::commands::storage_dupes_cancel,
+            storage::commands::storage_dupes_result,
+            storage::commands::storage_apps,
+            storage::commands::storage_uninstall,
             record::commands::record_state,
             record::commands::record_save,
             record::commands::record_targets,

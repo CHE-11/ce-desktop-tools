@@ -761,7 +761,7 @@ fn cached_icons(paths: &[String]) -> Vec<ProcessIcon> {
 
 /// Initializes COM for this call and releases it when this thread was the one that started it.
 #[cfg(windows)]
-fn with_com<T>(body: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn with_com<T>(body: impl FnOnce() -> T) -> Result<T, String> {
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 
     let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };

@@ -6,6 +6,7 @@ import { revealPath } from "../../lib/app-client";
 import { cn } from "../../lib/cn";
 import { messageOf, pickedFolderPath } from "../../lib/message";
 import { fileLockers, formatBytes, portOwners, processIcons, processKill, processList } from "../../lib/processes-client";
+import { useConfirm } from "../../lib/use-confirm";
 import { Button } from "../Button";
 
 type Tab = "processes" | "port" | "locks";
@@ -18,32 +19,8 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 const REFRESH_MS = 3000;
-const CONFIRM_MS = 3000;
 const INPUT = "h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-sm text-zinc-100";
 const CELL = "truncate py-1.5 pr-3";
-
-/** Kill buttons ask once more before they close anything. */
-function useConfirm() {
-  const [armed, setArmed] = useState<string | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  return {
-    armed,
-    confirm(key: string, action: () => void) {
-      if (armed === key) {
-        window.clearTimeout(timer.current);
-        setArmed(null);
-        action();
-        return;
-      }
-      setArmed(key);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setArmed(null), CONFIRM_MS);
-    },
-  };
-}
 
 export function Processes() {
   const [tab, setTab] = useState<Tab>("processes");

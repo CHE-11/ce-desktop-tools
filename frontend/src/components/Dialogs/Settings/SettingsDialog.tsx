@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { open as openFolder } from "@tauri-apps/plugin-dialog";
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AppSettings } from "../../../../../types/app";
 import type { ExpansionState } from "../../../../../types/expansion";
@@ -369,16 +370,21 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       panelClassName="max-w-3xl"
       header={tabs}
       headerActions={
-        dirty ? (
-          <>
-            <Button id="app-settings-cancel" variant="ghost" onClick={requestClose} disabled={saving}>
-              <span id="app-settings-cancel-label">Cancel</span>
-            </Button>
-            <Button id="app-settings-save" variant="primary" onClick={() => void save()} disabled={busy}>
-              <span id="app-settings-save-label">{saving ? "Saving…" : "Save"}</span>
-            </Button>
-          </>
-        ) : null
+        <>
+          {dirty ? (
+            <>
+              <Button id="app-settings-cancel" variant="ghost" onClick={requestClose} disabled={saving}>
+                <span id="app-settings-cancel-label">Cancel</span>
+              </Button>
+              <Button id="app-settings-save" variant="primary" onClick={() => void save()} disabled={busy}>
+                <span id="app-settings-save-label">{saving ? "Saving…" : "Save"}</span>
+              </Button>
+            </>
+          ) : null}
+          <Button id="app-settings-close" variant="ghost" size="sm" aria-label="Close settings" title="Close" onClick={requestClose} disabled={saving}>
+            <X id="app-settings-close-icon" className="size-4" aria-hidden="true" />
+          </Button>
+        </>
       }
     >
       {loading ? (

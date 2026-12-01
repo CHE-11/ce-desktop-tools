@@ -159,6 +159,11 @@ const TOOLS: &[Entry] = &[
         keywords: "task manager kill port lock",
     },
     Entry {
+        id: "storage",
+        title: "Storage Optimizer",
+        keywords: "disk space cleanup junk duplicates large files uninstall",
+    },
+    Entry {
         id: "network-explorer",
         title: "Network Explorer",
         keywords: "network processes connections foreground background",
