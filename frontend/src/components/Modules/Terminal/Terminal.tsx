@@ -1,6 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ChevronDown, ClipboardCopy, Copy, Eraser, FolderOpen, Minus, Plus, ScrollText, Search, Shield, SquareTerminal, X } from "lucide-react";
+import { ChevronDown, ClipboardCopy, Copy, Eraser, FolderOpen, Minus, Plus, ScrollText, Shield, SquareTerminal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TerminalScript, TerminalScriptExtension, TerminalSettings } from "../../../../../types/app";
 import type { ShellInfo, ShellKind, TerminalSession } from "../../../../../types/terminal";
@@ -337,39 +337,6 @@ export function TerminalTool({ active }: Props) {
   return (
     <section id="terminal-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header id="terminal-tabs-bar" className="flex items-center gap-1 border-b border-zinc-800 px-1.5 py-1 [&_button]:text-[11px]">
-        <div id="terminal-new-options" className="flex shrink-0 items-center gap-1">
-          <Button
-            id="terminal-new-cwd"
-            variant="ghost"
-            size="sm"
-            title={cwd ? `New tabs start in ${cwd}. Right-click to reset.` : "Choose the starting folder for new tabs"}
-            onClick={() => void chooseCwd()}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setCwd(null);
-            }}
-          >
-            <FolderOpen id="terminal-new-cwd-icon" className="size-3.5" aria-hidden="true" />
-            <span id="terminal-new-cwd-label" className="max-w-28 truncate">
-              {cwd ? baseName(cwd) : "Home"}
-            </span>
-          </Button>
-          <Button
-            id="terminal-new-admin"
-            variant={asAdmin ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={asAdmin}
-            title={
-              asAdmin
-                ? "New shells run as administrator. If this app is not elevated, Windows opens a separate elevated console after UAC."
-                : "New shells run as a regular user"
-            }
-            onClick={() => setAsAdmin((value) => !value)}
-          >
-            <Shield id="terminal-new-admin-icon" className={cn("size-3.5", asAdmin && "text-amber-400")} aria-hidden="true" />
-            Admin
-          </Button>
-        </div>
         <nav id="terminal-tabs" role="tablist" aria-label="Terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
           {tabs.map((tab) => (
             <div
@@ -485,7 +452,40 @@ export function TerminalTool({ active }: Props) {
           </div>
         </div>
       </header>
+
       <div id="terminal-toolbar" className="flex flex-wrap items-center gap-1 border-b border-zinc-800 px-2 py-1 [&_button]:text-[11px] [&_label]:text-[11px]">
+        <Button
+          id="terminal-new-cwd"
+          variant="ghost"
+          size="xs"
+          title={cwd ? `New tabs start in ${cwd}. Right-click to reset.` : "Choose the starting folder for new tabs"}
+          onClick={() => void chooseCwd()}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setCwd(null);
+          }}
+        >
+          <FolderOpen id="terminal-new-cwd-icon" className="size-3.5" aria-hidden="true" />
+          <span id="terminal-new-cwd-label" className="max-w-28 truncate">
+            {cwd ? baseName(cwd) : "Home"}
+          </span>
+        </Button>
+        <Button
+          id="terminal-new-admin"
+          variant={asAdmin ? "secondary" : "ghost"}
+          size="xs"
+          aria-pressed={asAdmin}
+          title={
+            asAdmin
+              ? "New shells run as administrator. If this app is not elevated, Windows opens a separate elevated console after UAC."
+              : "New shells run as a regular user"
+          }
+          onClick={() => setAsAdmin((value) => !value)}
+        >
+          <Shield id="terminal-new-admin-icon" className={cn("size-3.5", asAdmin && "text-amber-400")} aria-hidden="true" />
+          Admin
+        </Button>
+
         <Button
           id="terminal-copy-last"
           variant="ghost"
@@ -511,10 +511,6 @@ export function TerminalTool({ active }: Props) {
           <Eraser id="terminal-clear-icon" className="size-3.5" aria-hidden="true" />
           Clear
         </Button>
-        <Button id="terminal-search" variant="ghost" size="xs" disabled={!current} title="Find (Ctrl+F)" onClick={() => currentView()?.openSearch()}>
-          <Search id="terminal-search-icon" className="size-3.5" aria-hidden="true" />
-          Find
-        </Button>
         <span id="terminal-toolbar-divider" className="mx-1 h-4 w-px bg-zinc-800" />
         <Button id="terminal-zoom-out" variant="ghost" size="xs" aria-label="Smaller text" title="Smaller text (Ctrl+-)" onClick={() => zoom(-1)}>
           <Minus id="terminal-zoom-out-icon" className="size-3.5" aria-hidden="true" />
@@ -526,15 +522,6 @@ export function TerminalTool({ active }: Props) {
           <Plus id="terminal-zoom-in-icon" className="size-3.5" aria-hidden="true" />
         </Button>
         <span id="terminal-toolbar-divider-2" className="mx-1 h-4 w-px bg-zinc-800" />
-        <label id="terminal-copy-on-select-label" className="flex items-center gap-1.5 text-xs text-zinc-300">
-          <input
-            id="terminal-copy-on-select"
-            type="checkbox"
-            checked={settings.copyOnSelect}
-            onChange={(event) => void updateSettings({ copyOnSelect: event.target.checked })}
-          />
-          Copy on select
-        </label>
         <label id="terminal-confirm-paste-label" className="ml-2 flex items-center gap-1.5 text-xs text-zinc-300">
           <input
             id="terminal-confirm-paste"
