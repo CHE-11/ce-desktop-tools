@@ -1,8 +1,9 @@
 //! A tape calculator. Each saved line can be reused as `#1` or `ans`.
 //!
 //! Plain arithmetic and unit quantities share one expression, so `1 + .5` and
-//! `5mm + 10in` both work. The webview owns the tape and sends earlier results
-//! back in with the next line.
+//! `5mm + 10in` both work. A number with no unit takes the unit on the other
+//! side, so `4 + 5 in` is 9 in. The webview owns the tape and sends earlier
+//! results back in with the next line.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +12,8 @@ use super::calc::{
     named_function,
 };
 use super::units::{
-    known_unit, show_in_unit, take_number, take_quantity, take_unit_quantity, take_unit_symbol,
+    amount_in_symbol, known_unit, show_in_unit, take_number, take_quantity, take_unit_quantity,
+    take_unit_symbol,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -471,47 +473,77 @@ fn combine(
     verb: &str,
     op: fn(f64, f64) -> f64,
 ) -> Result<Value, String> {
-    match (left, right) {
-        (Value::Number(left), Value::Number(right)) => number(op(left, right)),
-        (left, right) => {
-            reject_temperature(&left, &right)?;
-            match (left, right) {
-                (Value::Quantity { .. }, Value::Number(_))
-                | (Value::Number(_), Value::Quantity { .. }) => {
-                    Err(format!("Can't {verb} a unit and a number."))
-                }
-                (
-                    Value::Quantity {
-                        base: left_base,
-                        dimension,
-                        symbol: left_symbol,
-                        temperature,
-                    },
-                    Value::Quantity {
-                        base: right_base,
-                        symbol: right_symbol,
-                        dimension: right_dimension,
-                        ..
-                    },
-                ) => {
-                    if dimension != right_dimension {
-                        return Err(format!("Can't {verb} {left_symbol} and {right_symbol}."));
-                    }
-                    let base = op(left_base, right_base);
-                    if !base.is_finite() {
-                        return Err("That is not a number.".into());
-                    }
-                    Ok(Value::Quantity {
-                        base,
-                        dimension,
-                        symbol: left_symbol,
-                        temperature,
-                    })
-                }
-                _ => Err(format!("Can't {verb} those.")),
-            }
-        }
+    if let (Value::Number(left), Value::Number(right)) = (&left, &right) {
+        return number(op(*left, *right));
     }
+    reject_temperature(&left, &right)?;
+    let (left, right) = align_units(left, right)?;
+    match (left, right) {
+        (
+            Value::Quantity {
+                base: left_base,
+                dimension,
+                symbol: left_symbol,
+                temperature,
+            },
+            Value::Quantity {
+                base: right_base,
+                symbol: right_symbol,
+                dimension: right_dimension,
+                ..
+            },
+        ) => {
+            if dimension != right_dimension {
+                return Err(format!("Can't {verb} {left_symbol} and {right_symbol}."));
+            }
+            let base = op(left_base, right_base);
+            if !base.is_finite() {
+                return Err("That is not a number.".into());
+            }
+            Ok(Value::Quantity {
+                base,
+                dimension,
+                symbol: left_symbol,
+                temperature,
+            })
+        }
+        _ => Err(format!("Can't {verb} those.")),
+    }
+}
+
+/// A bare number beside a labeled quantity is that same unit. `4 + 5 in` is `4 in + 5 in`.
+fn align_units(left: Value, right: Value) -> Result<(Value, Value), String> {
+    match (left, right) {
+        (Value::Number(amount), right @ Value::Quantity { .. }) => {
+            let left = number_as_quantity(amount, &right)?;
+            Ok((left, right))
+        }
+        (left @ Value::Quantity { .. }, Value::Number(amount)) => {
+            let right = number_as_quantity(amount, &left)?;
+            Ok((left, right))
+        }
+        pair => Ok(pair),
+    }
+}
+
+fn number_as_quantity(amount: f64, labeled: &Value) -> Result<Value, String> {
+    let Value::Quantity {
+        dimension,
+        symbol,
+        temperature,
+        ..
+    } = labeled
+    else {
+        return Err("Can't use that unit.".into());
+    };
+    let base = amount_in_symbol(amount, symbol)
+        .ok_or_else(|| format!("Unknown unit \"{symbol}\"."))?;
+    Ok(Value::Quantity {
+        base,
+        dimension: dimension.clone(),
+        symbol: symbol.clone(),
+        temperature: *temperature,
+    })
 }
 
 fn multiply(left: Value, right: Value) -> Result<Value, String> {
@@ -762,6 +794,47 @@ mod tests {
         assert_eq!(line("(2+3)*4").value, "20");
         assert_eq!(line("1/2 cup + 2 tbsp").value, "0.625");
         assert_eq!(line("1/2 cup + 2 tbsp").unit.as_deref(), Some("cup"));
+    }
+
+    #[test]
+    fn a_bare_number_uses_the_labeled_unit() {
+        let sum = line("4 + 5 in");
+        assert!(sum.ok, "{}", sum.message);
+        assert_eq!(sum.value, "9");
+        assert_eq!(sum.unit.as_deref(), Some("in"));
+
+        let flipped = line("5 in + 4");
+        assert_eq!(flipped.value, "9");
+        assert_eq!(flipped.unit.as_deref(), Some("in"));
+
+        let tight = line("4+5in");
+        assert_eq!(tight.value, "9");
+        assert_eq!(tight.unit.as_deref(), Some("in"));
+
+        let difference = line("10 - 3 cm");
+        assert_eq!(difference.value, "7");
+        assert_eq!(difference.unit.as_deref(), Some("cm"));
+
+        let from_left = line("8 oz - 3");
+        assert_eq!(from_left.value, "5");
+        assert_eq!(from_left.unit.as_deref(), Some("oz"));
+
+        let converted = line("4 + 5 in to cm");
+        assert!(converted.ok, "{}", converted.message);
+        assert_eq!(converted.value, "22.86");
+        assert_eq!(converted.unit.as_deref(), Some("cm"));
+
+        let scaled = line("2 * 5 in");
+        assert_eq!(scaled.value, "10");
+        assert_eq!(scaled.unit.as_deref(), Some("in"));
+
+        let chain = line("4 in + 5 + 6");
+        assert_eq!(chain.value, "15");
+        assert_eq!(chain.unit.as_deref(), Some("in"));
+
+        let later = line("4 + 5 + 6 in");
+        assert_eq!(later.value, "15");
+        assert_eq!(later.unit.as_deref(), Some("in"));
     }
 
     #[test]

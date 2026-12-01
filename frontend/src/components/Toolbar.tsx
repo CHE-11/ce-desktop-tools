@@ -36,31 +36,32 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
   return (
     <header
       id="app-toolbar"
-      className="flex h-12 shrink-0 cursor-default items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900 px-3 select-none"
+      className="grid h-12 shrink-0 cursor-default grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 select-none"
       onMouseDown={onToolbarMouseDown}
     >
+      <div id="toolbar-left" className="flex min-w-0 items-center justify-start gap-2">
+        <Button
+          id="toolbar-launcher"
+          variant="ghost"
+          className="flex flex-col justify-center items-center gap-0.5 min-h-fit py-0.5 mt-[3px]"
+          title="Open the launcher"
+          onClick={() => void launcherShow()}
+        >
+          <div className="flex items-center gap-1">
+            <Kbd id="toolbar-launcher-win" aria-label="Windows" className="size-5 min-w-[25px]">
+              <svg id="toolbar-launcher-win-icon" viewBox="0 0 16 16" className="size-3" aria-hidden="true">
+                <path fill="currentColor" d="M0 2.4 6.6 1.5v5.8H0zm7.3-1L16 0v7.3H7.3zM0 8.6h6.6v5.8L0 13.5zm7.3 0H16V16l-8.7-1.2z" />
+              </svg>
+            </Kbd>
+            <Kbd id="toolbar-launcher-space" aria-label="Space" className="size-5 min-w-[40px]">Space</Kbd>
+          </div>
+          <p id="toolbar-launcher-label" className="text-[0.6rem] font-medium text-zinc-100 opacity-40">
+            Open Launcher
+          </p>
+        </Button>
+      </div>
 
-      <Button
-        id="toolbar-launcher"
-        variant="ghost"
-        className="flex flex-col justify-center items-center gap-0.5 min-h-fit py-0.5 mt-[3px]"
-        title="Open the launcher"
-        onClick={() => void launcherShow()}
-      >
-        <div className="flex items-center gap-1">
-          <Kbd id="toolbar-launcher-win" aria-label="Windows" className="size-5 min-w-[25px]">
-            <svg id="toolbar-launcher-win-icon" viewBox="0 0 16 16" className="size-3" aria-hidden="true">
-              <path fill="currentColor" d="M0 2.4 6.6 1.5v5.8H0zm7.3-1L16 0v7.3H7.3zM0 8.6h6.6v5.8L0 13.5zm7.3 0H16V16l-8.7-1.2z" />
-            </svg>
-          </Kbd>
-          <Kbd id="toolbar-launcher-space" aria-label="Space" className="size-5 min-w-[40px]">Space</Kbd>
-        </div>
-        <p id="toolbar-launcher-label" className="text-[0.6rem] font-medium text-zinc-100 opacity-40">
-          Open Launcher
-        </p>
-      </Button>
-
-      <div className="flex items-center gap-2">
+      <div id="toolbar-center" className="flex items-center justify-center gap-2">
         <Button
           id="toolbar-expansion"
           variant={enabled ? "secondary" : "outline"}
@@ -96,7 +97,7 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
 
       </div>
 
-      <div className="flex items-center gap-2">
+      <div id="toolbar-right" className="flex min-w-0 items-center justify-end gap-2">
         {import.meta.env.DEV ? (
           <div id="tab-strip-dev-mode" className="flex shrink-0 items-center pr-2">
             <span

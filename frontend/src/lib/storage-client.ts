@@ -11,6 +11,7 @@ import type {
   FolderListing,
   InstalledApp,
   JunkItem,
+  MeasuredPath,
   RemoveResult,
   RuleProblem,
   ScanProgress,
@@ -74,6 +75,11 @@ export function storageJunkList() {
 
 export function storageCleanJunk(ids: string[], permanent: boolean) {
   return invoke<RemoveResult>("storage_clean_junk", { ids, permanent });
+}
+
+/** Size and file count for files or folders the user picked. Does not delete them. */
+export function storageMeasure(paths: string[]) {
+  return invoke<MeasuredPath[]>("storage_measure", { paths });
 }
 
 export function storageRemove(paths: string[], permanent: boolean) {

@@ -914,6 +914,13 @@ pub(crate) fn known_unit(name: &str) -> bool {
     find_unit(name).is_some()
 }
 
+/// `amount` already written in `symbol`, returned in that dimension's base unit.
+pub(crate) fn amount_in_symbol(amount: f64, symbol: &str) -> Option<f64> {
+    let unit = find_unit(symbol)?;
+    let base = to_base(amount, unit.scale);
+    base.is_finite().then_some(base)
+}
+
 /// A unit at the start of `text`, for attaching to `#3in` or `(2+3) mm`.
 pub(crate) fn take_unit_quantity(amount: f64, text: &str) -> Option<(TakenQuantity, usize)> {
     let (unit, len) = take_unit(text)?;

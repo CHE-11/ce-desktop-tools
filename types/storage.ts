@@ -202,6 +202,13 @@ export type InstalledApp = {
   perMachine: boolean;
 };
 
+/** Size of a file or folder the user added by hand. */
+export type MeasuredPath = {
+  path: string;
+  size: number;
+  files: number;
+};
+
 export type RemoveFailure = {
   path: string;
   reason: string;

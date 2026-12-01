@@ -161,12 +161,7 @@ const TOOLS: &[Entry] = &[
     Entry {
         id: "storage",
         title: "Storage Optimizer",
-        keywords: "disk space cleanup junk duplicates large files uninstall",
-    },
-    Entry {
-        id: "cleaner",
-        title: "Cleaner",
-        keywords: "caches wipe delete permanently build folders junk",
+        keywords: "disk space cleanup junk duplicates large files uninstall caches wipe delete permanently build folders cleaner",
     },
     Entry {
         id: "network-explorer",

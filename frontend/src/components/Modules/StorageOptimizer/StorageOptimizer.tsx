@@ -1,14 +1,16 @@
-import { HardDrive, ListFilter, RefreshCw, ShieldCheck, Square, X } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { File, Folder, HardDrive, ListFilter, RefreshCw, ShieldCheck, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DriveInfo, JunkItem, RemoveResult, ScanProgress, ScanStatus, StorageSaved } from "../../../../../types/storage";
 import { revealPath } from "../../../lib/app-client";
 import { cn } from "../../../lib/cn";
-import { messageOf } from "../../../lib/message";
+import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
 import { fileLockers, formatBytes } from "../../../lib/processes-client";
 import {
   onStorageScanProgress,
   storageDrives,
   storageJunkList,
+  storageMeasure,
   storageRelaunchAdmin,
   storageRemove,
   storageSaveSettings,
@@ -26,17 +28,40 @@ import { FolderExplorer } from "./FolderExplorer";
 import { InstalledApps } from "./InstalledApps";
 import { JunkCleanup } from "./JunkCleanup";
 import { LargeFiles } from "./LargeFiles";
+import { SelectionBar } from "./SelectionBar";
 import {
   countRules,
   describeRemoval,
   formatCount,
   formatDuration,
+  pathId,
   plural,
   ruleForPath,
   SELECT,
   type StorageTabId as Tab,
   type StorageTabProps,
 } from "./storage-format";
+
+type AddedPath = {
+  path: string;
+  folder: boolean;
+  size: number;
+  files: number;
+};
+
+function pathKey(path: string) {
+  return path.trim().replace(/[\\/]+$/, "").toLowerCase();
+}
+
+function pickedPaths(picked: unknown) {
+  if (Array.isArray(picked)) {
+    return picked.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  }
+  if (typeof picked === "string" && picked.trim()) {
+    return [picked];
+  }
+  return [];
+}
 
 const TABS: { id: Tab; label: string; needsScan: boolean }[] = [
   { id: "overview", label: "Overview", needsScan: false },
@@ -65,7 +90,12 @@ export function StorageOptimizer() {
   const [rules, setRules] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [savingRules, setSavingRules] = useState(false);
+  const [added, setAdded] = useState<AddedPath[]>([]);
+  const [addedSelected, setAddedSelected] = useState<Set<string>>(() => new Set());
+  const [measuring, setMeasuring] = useState(false);
   const running = useRef(false);
+  const addedRef = useRef(added);
+  addedRef.current = added;
 
   const report = useCallback((text: string, error = false) => {
     setMessage({ text, error });
@@ -232,6 +262,123 @@ export function StorageOptimizer() {
     setFolderPath("");
   }
 
+  function toggleAdded(key: string) {
+    setAddedSelected((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  async function addPaths(paths: string[], folder: boolean) {
+    const incoming = new Set(paths.map(pathKey));
+    const existing = addedRef.current.filter((item) => incoming.has(pathKey(item.path)));
+    if (existing.length > 0) {
+      setAddedSelected((current) => {
+        const next = new Set(current);
+        for (const item of existing) {
+          next.add(pathKey(item.path));
+        }
+        return next;
+      });
+    }
+    const known = new Set(addedRef.current.map((item) => pathKey(item.path)));
+    const fresh: string[] = [];
+    for (const path of paths) {
+      const key = pathKey(path);
+      if (known.has(key)) {
+        continue;
+      }
+      known.add(key);
+      fresh.push(path);
+    }
+    if (fresh.length === 0) {
+      return;
+    }
+    setMeasuring(true);
+    try {
+      const measured = await storageMeasure(fresh);
+      const next: AddedPath[] = measured.map((row) => ({
+        path: row.path,
+        folder,
+        size: row.size,
+        files: row.files,
+      }));
+      addedRef.current = [...addedRef.current, ...next];
+      setAdded(addedRef.current);
+      setAddedSelected((current) => {
+        const copy = new Set(current);
+        for (const item of next) {
+          copy.add(pathKey(item.path));
+        }
+        return copy;
+      });
+    } catch (caught) {
+      report(messageOf(caught), true);
+    } finally {
+      setMeasuring(false);
+    }
+  }
+
+  async function chooseFiles() {
+    try {
+      const picked = await open({ multiple: true, directory: false, title: "Choose files to remove" });
+      await addPaths(pickedPaths(picked), false);
+    } catch (caught) {
+      report(messageOf(caught), true);
+    }
+  }
+
+  async function chooseFolder() {
+    try {
+      const picked = await open({ multiple: false, directory: true, title: "Choose a folder to remove" });
+      const folder = pickedFolderPath(picked);
+      if (folder) {
+        await addPaths([folder], true);
+      }
+    } catch (caught) {
+      report(messageOf(caught), true);
+    }
+  }
+
+  async function removeAdded() {
+    const paths = addedRef.current.filter((item) => addedSelected.has(pathKey(item.path))).map((item) => item.path);
+    if (paths.length === 0) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await storageRemove(paths, permanent);
+      handleResult(result);
+      const failed = new Set(result.failed.map((failure) => pathKey(failure.path)));
+      const attempted = new Set(paths.map(pathKey));
+      const kept = addedRef.current.filter((item) => {
+        const key = pathKey(item.path);
+        return !attempted.has(key) || failed.has(key);
+      });
+      addedRef.current = kept;
+      setAdded(kept);
+      setAddedSelected((current) => {
+        const next = new Set<string>();
+        for (const item of kept) {
+          const key = pathKey(item.path);
+          if (current.has(key)) {
+            next.add(key);
+          }
+        }
+        return next;
+      });
+    } catch (caught) {
+      report(messageOf(caught), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const isAdmin = status?.isAdmin ?? false;
   const scan = status?.scans.find((each) => each.drive === drive);
   const scanning = Boolean(progress?.running);
@@ -260,8 +407,8 @@ export function StorageOptimizer() {
               Storage Optimizer
             </h1>
             <p id="storage-summary" className="mt-1 text-sm text-zinc-400">
-              See what fills each drive, then clear junk, build output, copies, and apps you no longer use. Removed
-              items go to the Recycle Bin unless you choose to delete them permanently.
+              See what fills each drive, then clear junk, build output, copies, apps you no longer use, and files or
+              folders you add. Removed items go to the Recycle Bin unless you choose to delete them permanently.
             </p>
           </div>
           {isAdmin ? (
@@ -323,6 +470,26 @@ export function StorageOptimizer() {
             drive={drive}
             onScan={() => void startScan()}
           />
+          <Button
+            id="storage-add-files"
+            variant="outline"
+            size="sm"
+            disabled={busy || measuring}
+            onClick={() => void chooseFiles()}
+          >
+            <File id="storage-add-files-icon" className="size-3.5" aria-hidden="true" />
+            Add files
+          </Button>
+          <Button
+            id="storage-add-folder"
+            variant="outline"
+            size="sm"
+            disabled={busy || measuring}
+            onClick={() => void chooseFolder()}
+          >
+            <Folder id="storage-add-folder-icon" className="size-3.5" aria-hidden="true" />
+            Add folder
+          </Button>
           <Button
             id="storage-exclude-toggle"
             variant={rulesOpen ? "secondary" : "ghost"}
@@ -401,6 +568,19 @@ export function StorageOptimizer() {
         </div>
       ) : null}
       <div id="storage-body" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {added.length > 0 || measuring ? (
+          <AddedPaths
+            items={added}
+            selected={addedSelected}
+            measuring={measuring}
+            permanent={permanent}
+            busy={busy}
+            onToggle={toggleAdded}
+            onPermanentChange={setPermanent}
+            onRemove={() => void removeAdded()}
+            onReveal={(path) => void revealPath(path).catch((caught) => report(messageOf(caught), true))}
+          />
+        ) : null}
         {activeTab.needsScan && !scan ? (
           <NeedsScan drive={drive} scanning={scanning} onScan={() => void startScan()} />
         ) : null}
@@ -443,6 +623,104 @@ export function StorageOptimizer() {
     </section>
   );
 }
+function AddedPaths({
+  items,
+  selected,
+  measuring,
+  permanent,
+  busy,
+  onToggle,
+  onPermanentChange,
+  onRemove,
+  onReveal,
+}: {
+  items: AddedPath[];
+  selected: Set<string>;
+  measuring: boolean;
+  permanent: boolean;
+  busy: boolean;
+  onToggle: (key: string) => void;
+  onPermanentChange: (permanent: boolean) => void;
+  onRemove: () => void;
+  onReveal: (path: string) => void;
+}) {
+  const chosen = items.filter((item) => selected.has(pathKey(item.path)));
+  const bytes = chosen.reduce((sum, item) => sum + item.size, 0);
+
+  return (
+    <section id="storage-added" className="flex max-h-72 shrink-0 flex-col border-b border-zinc-800">
+      <div id="storage-added-list" className="min-h-0 overflow-auto px-4 py-3">
+        <h2 id="storage-added-title" className="text-sm font-medium text-zinc-100">
+          Files you added
+        </h2>
+        <p id="storage-added-note" className="mt-0.5 text-xs text-zinc-500">
+          You picked these. Nothing is removed until you confirm.
+        </p>
+        {measuring && items.length === 0 ? (
+          <p id="storage-added-measuring" className="mt-2 text-sm text-zinc-500">
+            Measuring the files you chose.
+          </p>
+        ) : (
+          <ul id="storage-added-items" className="mt-2 flex flex-col divide-y divide-zinc-800 rounded-md border border-zinc-800">
+            {items.map((item) => {
+              const key = pathKey(item.path);
+              const base = `storage-added-item-${pathId(item.path)}`;
+              return (
+                <li id={base} key={key} className="flex items-start gap-3 px-3 py-2">
+                  <input
+                    id={`${base}-checkbox`}
+                    type="checkbox"
+                    className="mt-1"
+                    aria-label={`Remove ${baseName(item.path)}`}
+                    disabled={busy}
+                    checked={selected.has(key)}
+                    onChange={() => onToggle(key)}
+                  />
+                  <div id={`${base}-text`} className="min-w-0 flex-1">
+                    <span id={`${base}-label`} className="text-sm text-zinc-100">
+                      {baseName(item.path)}
+                    </span>
+                    <p id={`${base}-description`} className="mt-0.5 text-xs text-zinc-400">
+                      {item.folder
+                        ? "You chose this folder and everything inside it."
+                        : "You chose this file."}
+                    </p>
+                    <p id={`${base}-path`} className="mt-0.5 truncate text-xs text-zinc-600" title={item.path}>
+                      {item.path}
+                    </p>
+                  </div>
+                  <div id={`${base}-numbers`} className="flex shrink-0 flex-col items-end gap-1">
+                    <span id={`${base}-size`} className="text-sm font-medium text-zinc-200 tabular-nums">
+                      {formatBytes(item.size)}
+                    </span>
+                    <span id={`${base}-files`} className="text-xs text-zinc-500 tabular-nums">
+                      {plural(item.files, "file")}
+                    </span>
+                    <Button id={`${base}-reveal`} variant="ghost" size="xs" onClick={() => onReveal(item.path)}>
+                      Show
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <SelectionBar
+        id="storage-added-selection"
+        count={chosen.length}
+        bytes={bytes}
+        noun="item"
+        permanent={permanent}
+        onPermanentChange={onPermanentChange}
+        busy={busy || measuring}
+        hint={permanent ? "These will not go to the Recycle Bin." : "These go to the Recycle Bin."}
+        onRemove={onRemove}
+      />
+    </section>
+  );
+}
+
 function ScanLine({
   progress,
   scanning,

@@ -299,7 +299,24 @@ export function LauncherWindow() {
     }
   }
 
-  async function activate(row: LauncherRow | undefined) {
+  async function previewAnswer(row: Extract<LauncherRow, { kind: "preview" }>) {
+    if (row.result) {
+      return row.result.ok ? displayOf(row.result) : null;
+    }
+    try {
+      const result = await calculatorEval(queryRef.current.trim(), refs);
+      if (!result.ok) {
+        setTapeError(result.message);
+        return null;
+      }
+      return displayOf(result);
+    } catch (caught) {
+      setTapeError(messageOf(caught));
+      return null;
+    }
+  }
+
+  async function activate(row: LauncherRow | undefined, index: number, keepOpen = false) {
     if (!row) {
       return;
     }
@@ -307,16 +324,31 @@ export function LauncherWindow() {
       if (row.result && !row.result.ok) {
         return;
       }
-      const saved = await commit(queryRef.current);
-      if (saved) {
-        setQuery("");
-        setMessage(null);
-        inputRef.current?.focus();
+      if (keepOpen) {
+        const saved = await commit(queryRef.current);
+        if (saved) {
+          setQuery("");
+          setMessage(null);
+          inputRef.current?.focus();
+        }
+        return;
+      }
+      const answer = await previewAnswer(row);
+      if (answer === null) {
+        return;
+      }
+      const copied = await copy(answer, copyTargetId(row, index));
+      if (copied) {
+        void launcherHide();
       }
       return;
     }
     if (row.kind === "tape") {
       insertTapeRef(row.line.id);
+      return;
+    }
+    if (keepOpen && (row.result.kind === "calc" || row.result.kind === "unit")) {
+      await copyAnswer(row, index);
       return;
     }
     await run(row.result);
@@ -338,7 +370,7 @@ export function LauncherWindow() {
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      void activate(currentRows[index]);
+      void activate(currentRows[index], index, event.ctrlKey || event.metaKey);
       return;
     }
     if (event.key === "Escape") {
@@ -426,7 +458,7 @@ export function LauncherWindow() {
                   aria-selected={isSelected}
                   onMouseMove={() => setActive(index)}
                   onMouseDown={row.kind === "result" ? undefined : keepInput}
-                  onClick={() => void activate(row)}
+                  onClick={() => void activate(row, index)}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left",
                     isSelected ? "row-selected" : "hover:bg-zinc-800",
@@ -456,7 +488,10 @@ export function LauncherWindow() {
         </div>
         <footer id="launcher-footer" className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2 text-xs text-zinc-500">
           {calculating ? (
-            <span id="launcher-footer-enter">Enter saves the line</span>
+            <>
+              <span id="launcher-footer-enter">Enter copies and closes</span>
+              <span id="launcher-footer-ctrl-enter">Ctrl+Enter saves the line</span>
+            </>
           ) : (
             <span id="launcher-footer-enter">Enter runs</span>
           )}
@@ -468,9 +503,7 @@ export function LauncherWindow() {
               <span id="launcher-tape-clear-label">Clear</span>
             </Button>
           ) : null}
-          <span id="launcher-footer-examples" className="ml-auto truncate">
-            {calculating ? "#1 or ans reuses a saved line" : "Try 2^10, #1 + 2, 5 km to mi, kill notepad"}
-          </span>
+
         </footer>
       </div>
     </div>

@@ -230,6 +230,33 @@ pub async fn storage_clean_junk(
     .await
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeasuredPath {
+    pub path: String,
+    pub size: u64,
+    pub files: u64,
+}
+
+/// Size and file count for paths the user picked. Does not delete anything.
+#[tauri::command]
+pub async fn storage_measure(paths: Vec<String>) -> Result<Vec<MeasuredPath>, String> {
+    blocking(move || {
+        Ok(paths
+            .into_iter()
+            .map(|path| {
+                let (size, files) = super::walk::measure(path.trim());
+                MeasuredPath {
+                    path,
+                    size,
+                    files: u64::from(files),
+                }
+            })
+            .collect())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn storage_remove(
     app: AppHandle,

@@ -3,7 +3,6 @@ mod app_calls;
 mod app_settings;
 mod app_shortcuts;
 mod ascii;
-mod cleaner;
 mod clipboard;
 mod color_picker;
 mod date_expand;
@@ -1160,6 +1159,7 @@ pub fn run() {
             storage::commands::storage_dev_junk,
             storage::commands::storage_junk_list,
             storage::commands::storage_clean_junk,
+            storage::commands::storage_measure,
             storage::commands::storage_remove,
             storage::commands::storage_empty_recycle_bin,
             storage::commands::storage_dupes_start,
@@ -1170,9 +1170,6 @@ pub fn run() {
             storage::commands::storage_settings,
             storage::commands::storage_save_settings,
             storage::commands::storage_check_rules,
-            cleaner::cleaner_scan,
-            cleaner::cleaner_measure,
-            cleaner::cleaner_wipe,
             record::commands::record_state,
             record::commands::record_save,
             record::commands::record_targets,

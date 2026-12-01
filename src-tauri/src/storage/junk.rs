@@ -621,20 +621,6 @@ pub fn clean(ids: &[String], permanent: bool, guard: &Guard) -> Result<Removal, 
     })
 }
 
-/// Info-only specs are shown and never cleaned.
-pub(crate) fn is_info(id: &str) -> bool {
-    SPECS
-        .iter()
-        .any(|spec| spec.id == id && matches!(spec.action, Action::Info))
-}
-
-/// A cache id Cleaner may pass to [`clean`]. Info-only specs are left out.
-pub(crate) fn is_cleanable(id: &str) -> bool {
-    SPECS
-        .iter()
-        .any(|spec| spec.id == id && !matches!(spec.action, Action::Info))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{SPECS, expand_vars};
