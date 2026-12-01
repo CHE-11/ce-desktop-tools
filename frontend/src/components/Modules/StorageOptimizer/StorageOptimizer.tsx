@@ -1,6 +1,6 @@
-import { HardDrive, RefreshCw, ShieldCheck, Square, X } from "lucide-react";
+import { HardDrive, ListFilter, RefreshCw, ShieldCheck, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DriveInfo, JunkItem, RemoveResult, ScanProgress, ScanStatus } from "../../../../../types/storage";
+import type { DriveInfo, JunkItem, RemoveResult, ScanProgress, ScanStatus, StorageSaved } from "../../../../../types/storage";
 import { revealPath } from "../../../lib/app-client";
 import { cn } from "../../../lib/cn";
 import { messageOf } from "../../../lib/message";
@@ -11,22 +11,28 @@ import {
   storageJunkList,
   storageRelaunchAdmin,
   storageRemove,
+  storageSaveSettings,
   storageScanCancel,
   storageScanStart,
   storageScanStatus,
+  storageSettings,
 } from "../../../lib/storage-client";
 import { Button } from "../../Button";
 import { DevJunk } from "./DevJunk";
 import { DriveOverview } from "./DriveOverview";
 import { Duplicates } from "./Duplicates";
+import { ExcludeRules } from "./ExcludeRules";
 import { FolderExplorer } from "./FolderExplorer";
 import { InstalledApps } from "./InstalledApps";
 import { JunkCleanup } from "./JunkCleanup";
 import { LargeFiles } from "./LargeFiles";
 import {
+  countRules,
   describeRemoval,
   formatCount,
   formatDuration,
+  plural,
+  ruleForPath,
   SELECT,
   type StorageTabId as Tab,
   type StorageTabProps,
@@ -56,6 +62,9 @@ export function StorageOptimizer() {
   const [busy, setBusy] = useState(false);
   const [junk, setJunk] = useState<JunkItem[] | null>(null);
   const [junkLoading, setJunkLoading] = useState(false);
+  const [rules, setRules] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
   const running = useRef(false);
 
   const report = useCallback((text: string, error = false) => {
@@ -97,8 +106,14 @@ export function StorageOptimizer() {
 
   useEffect(() => {
     void refreshDrives();
-    void refreshStatus();
-  }, [refreshDrives, refreshStatus]);
+    storageSettings()
+      .then((settings) => setRules(settings.exclude))
+      .catch((caught) => {
+        setRules("");
+        report(messageOf(caught), true);
+      })
+      .finally(() => void refreshStatus());
+  }, [refreshDrives, refreshStatus, report]);
 
   useEffect(() => {
     const stop = onStorageScanProgress((next) => {
@@ -171,6 +186,39 @@ export function StorageOptimizer() {
     }
   }
 
+  async function saveRules(text: string, rescan: boolean, describe?: (saved: StorageSaved) => string) {
+    setSavingRules(true);
+    try {
+      const saved = await storageSaveSettings({ exclude: text });
+      setRules(saved.settings.exclude);
+      setRevision((current) => current + 1);
+      await refreshStatus();
+      const problems = saved.problems.length > 0 ? ` ${plural(saved.problems.length, "line")} could not be used.` : "";
+      const removed = saved.removed > 0 ? ` ${plural(saved.removed, "item")} left the scan results.` : "";
+      report(`${describe ? describe(saved) : "Saved the exclude rules."}${removed}${problems}`, saved.problems.length > 0);
+      if (rescan) {
+        await startScan();
+      }
+      return true;
+    } catch (caught) {
+      report(messageOf(caught), true);
+      return false;
+    } finally {
+      setSavingRules(false);
+    }
+  }
+
+  function excludePath(path: string, isDir: boolean) {
+    const rule = ruleForPath(path, isDir);
+    const current = rules ?? "";
+    if (current.split("\n").some((line) => line.trim().toLowerCase() === rule.toLowerCase())) {
+      report(`${path} is already excluded.`);
+      return;
+    }
+    const next = current.trim() ? `${current.replace(/\n+$/, "")}\n${rule}` : rule;
+    void saveRules(next, false, () => `Excluded ${path} from scans.`);
+  }
+
   async function elevate() {
     try {
       await storageRelaunchAdmin();
@@ -199,7 +247,9 @@ export function StorageOptimizer() {
     busy,
     report,
     removePaths,
+    excludePath,
   };
+  const ruleCount = countRules(rules ?? "");
 
   return (
     <section id="storage-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -265,8 +315,43 @@ export function StorageOptimizer() {
               {scan ? "Scan again" : `Scan ${drive}`}
             </Button>
           )}
-          <ScanLine progress={progress} scanning={scanning} scan={scan} isAdmin={isAdmin} drive={drive} />
+          <ScanLine
+            progress={progress}
+            scanning={scanning}
+            scan={scan}
+            isAdmin={isAdmin}
+            drive={drive}
+            onScan={() => void startScan()}
+          />
+          <Button
+            id="storage-exclude-toggle"
+            variant={rulesOpen ? "secondary" : "ghost"}
+            size="sm"
+            aria-expanded={rulesOpen}
+            aria-controls="storage-exclude"
+            disabled={rules === null}
+            onClick={() => setRulesOpen(!rulesOpen)}
+            title="Folders and file types that scans leave out"
+          >
+            <ListFilter id="storage-exclude-toggle-icon" className="size-3.5" aria-hidden="true" />
+            Exclude rules
+            {ruleCount > 0 ? (
+              <span id="storage-exclude-toggle-count" className="rounded bg-zinc-700 px-1.5 text-xs tabular-nums text-zinc-100">
+                {ruleCount}
+              </span>
+            ) : null}
+          </Button>
         </div>
+        {rulesOpen && rules !== null ? (
+          <ExcludeRules
+            key={rules}
+            saved={rules}
+            saving={savingRules}
+            scanning={scanning}
+            onSave={(text, rescan) => saveRules(text, rescan)}
+            onClose={() => setRulesOpen(false)}
+          />
+        ) : null}
         {scanning && progress ? (
           <ScanBar progress={progress} used={current ? current.total - current.free : 0} />
         ) : null}
@@ -364,12 +449,14 @@ function ScanLine({
   scan,
   isAdmin,
   drive,
+  onScan,
 }: {
   progress: ScanProgress | null;
   scanning: boolean;
   scan: ScanStatus["scans"][number] | undefined;
   isAdmin: boolean;
   drive: string;
+  onScan: () => void;
 }) {
   if (scanning && progress) {
     return (
@@ -391,7 +478,17 @@ function ScanLine({
           Scanned at {new Date(scan.scannedAt * 1000).toLocaleTimeString()} with{" "}
           {scan.method === "mft" ? "the Master File Table" : "a folder walk"} in {formatDuration(scan.durationMs)} ·{" "}
           {formatCount(scan.files)} files · {formatBytes(scan.size)}
+          {scan.excluded > 0 ? ` · ${plural(scan.excluded, "item")} left out by exclude rules` : ""}
         </span>
+        {scan.rulesOutdated ? (
+          <span id="storage-scan-line-outdated" className="text-amber-400">
+            The exclude rules changed since this scan. What they now leave out is gone from the results, but anything
+            they no longer leave out needs a new scan.{" "}
+            <Button id="storage-scan-line-rescan" variant="link" size="xs" onClick={onScan}>
+              Scan again
+            </Button>
+          </span>
+        ) : null}
         {scan.note ? (
           <span id="storage-scan-line-note" className="text-amber-400">
             {scan.note}

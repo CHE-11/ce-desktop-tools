@@ -4,9 +4,9 @@
 //! topmost desktop dialog and a Windows toast. Yes on the dialog starts the app.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
@@ -157,7 +157,11 @@ fn candidates() -> Vec<PathBuf> {
         paths.push(PathBuf::from(local).join("MEGAsync").join("MEGAsync.exe"));
     }
     if let Ok(programs) = std::env::var("ProgramFiles") {
-        paths.push(PathBuf::from(programs).join("MEGAsync").join("MEGAsync.exe"));
+        paths.push(
+            PathBuf::from(programs)
+                .join("MEGAsync")
+                .join("MEGAsync.exe"),
+        );
     }
     if let Ok(programs) = std::env::var("ProgramFiles(x86)") {
         paths.push(
@@ -175,8 +179,8 @@ fn candidates() -> Vec<PathBuf> {
 mod win {
     use std::os::windows::ffi::OsStrExt;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use windows::Win32::Foundation::CloseHandle;
@@ -241,7 +245,9 @@ mod win {
             .ok();
         let owner = unsafe { GetForegroundWindow() };
         let owner = if owner.0.is_null() { None } else { Some(owner) };
-        let text = w!("MEGA Sync is not running.\n\nYes starts it now.\nNo leaves it stopped. This warning comes back every 5 minutes until MEGA Sync is running.");
+        let text = w!(
+            "MEGA Sync is not running.\n\nYes starts it now.\nNo leaves it stopped. This warning comes back every 5 minutes until MEGA Sync is running."
+        );
         let title = w!("MEGA Sync is not running");
         let style = MB_YESNO | MB_ICONHAND | MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST;
         let mut answer = unsafe { MessageBoxW(owner, text, title, style) };
@@ -376,8 +382,8 @@ mod win {
     }
 
     pub fn dismiss_toast() {
-        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
         use windows::UI::Notifications::ToastNotificationManager;
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
         use windows::core::HSTRING;
 
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -400,7 +406,10 @@ mod win {
     }
 
     fn wide_text(wide: &[u16]) -> String {
-        let end = wide.iter().position(|unit| *unit == 0).unwrap_or(wide.len());
+        let end = wide
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(wide.len());
         String::from_utf16_lossy(&wide[..end])
     }
 }

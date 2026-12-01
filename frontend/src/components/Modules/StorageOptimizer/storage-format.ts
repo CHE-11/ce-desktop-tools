@@ -16,7 +16,23 @@ export type StorageTabProps = {
   report: (text: string, error?: boolean) => void;
   /** Resolves `true` when at least one path was removed. */
   removePaths: (paths: string[]) => Promise<boolean>;
+  /** Adds an exclude rule for one file or folder and saves it. */
+  excludePath: (path: string, isDir: boolean) => void;
 };
+
+/**
+ * An exclude rule that matches exactly one path. `[`, `{`, and `}` mean
+ * something in a pattern, so they are wrapped in brackets to match themselves.
+ */
+export function ruleForPath(path: string, isDir: boolean) {
+  const escaped = path.replace(/\\+$/, "").replace(/[[{}]/g, (character) => `[${character}]`);
+  return isDir ? `${escaped}\\` : escaped;
+}
+
+/** Lines that do something: not blank and not a `#` note. */
+export function countRules(text: string) {
+  return text.split("\n").filter((line) => line.trim() && !line.trim().startsWith("#")).length;
+}
 
 export const CATEGORY_COLORS: Record<FileCategory, string> = {
   video: "bg-rose-500",

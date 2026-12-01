@@ -26,6 +26,8 @@ export type PresentSettings = {
   /** Corner radius of a highlight, in CSS pixels. */
   radius: number;
   circle: boolean;
+  /** Floating toolbar scale. 1 is the normal size of the bar and its icons. */
+  toolbarScale: number;
 };
 
 /** Fractions of one monitor. */
@@ -54,6 +56,8 @@ export type PresentState = {
   zoom: PresentRect | null;
   zoomMonitor: number | null;
   monitors: number;
+  /** Floating toolbar scale. 1 is the normal size of the bar and its icons. */
+  toolbarScale: number;
 };
 
 export type PresentPointer = {

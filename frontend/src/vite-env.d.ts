@@ -10,4 +10,6 @@ interface Window {
   __RECORD_DRAW__?: boolean;
   __PRESENT_STAGE__?: number;
   __PRESENT_PALETTE__?: boolean;
+  /** Injected into a Present or Record toolbar window. 1 is the normal size. */
+  __TOOLBAR_SCALE__?: number;
 }

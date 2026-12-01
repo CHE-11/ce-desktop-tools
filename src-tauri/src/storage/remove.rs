@@ -71,7 +71,11 @@ pub struct Guard {
 impl Guard {
     /// `sealed` is this app's own data, such as the settings folder.
     pub fn new(sealed: &[String], own_files: &[String]) -> Self {
-        let env = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+        let env = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        };
         let system_root = env("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         let mut protected: Vec<String> = [
             "ProgramFiles",
@@ -89,7 +93,15 @@ impl Guard {
         .filter_map(|name| env(name))
         .collect();
         if let Some(profile) = env("USERPROFILE") {
-            for folder in ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "AppData\\LocalLow"] {
+            for folder in [
+                "Desktop",
+                "Documents",
+                "Downloads",
+                "Pictures",
+                "Videos",
+                "Music",
+                "AppData\\LocalLow",
+            ] {
                 protected.push(format!("{profile}\\{folder}"));
             }
         }
@@ -118,7 +130,8 @@ impl Guard {
     pub fn refusal(&self, path: &str, allow_system: bool) -> Option<String> {
         let normalized = normalize(path);
         let bytes = normalized.as_bytes();
-        let absolute = (bytes.len() >= 3 && bytes[1] == b':' && bytes[2] == b'\\') || normalized.starts_with(r"\\");
+        let absolute = (bytes.len() >= 3 && bytes[1] == b':' && bytes[2] == b'\\')
+            || normalized.starts_with(r"\\");
         if !absolute {
             return Some(format!("{path} is not a full path."));
         }
@@ -126,11 +139,24 @@ impl Guard {
             return Some(format!("{path} is a whole drive."));
         }
         let holds = |base: &str| base == normalized || base.starts_with(&format!("{normalized}\\"));
-        if self.protected.iter().chain(&self.sealed).any(|base| holds(base)) {
-            return Some(format!("{path} is a Windows, program, or user folder, so it was left alone."));
+        if self
+            .protected
+            .iter()
+            .chain(&self.sealed)
+            .any(|base| holds(base))
+        {
+            return Some(format!(
+                "{path} is a Windows, program, or user folder, so it was left alone."
+            ));
         }
-        if self.sealed.iter().any(|base| normalized.starts_with(&format!("{base}\\"))) {
-            return Some(format!("{path} belongs to ce-desktop-tools, so it was left alone."));
+        if self
+            .sealed
+            .iter()
+            .any(|base| normalized.starts_with(&format!("{base}\\")))
+        {
+            return Some(format!(
+                "{path} belongs to ce-desktop-tools, so it was left alone."
+            ));
         }
         if !allow_system && normalized.starts_with(&format!("{}\\", self.system_root)) {
             return Some(format!("{path} is part of Windows, so it was left alone."));
@@ -151,7 +177,9 @@ impl Guard {
             ]
             .contains(&root_name)
         {
-            return Some(format!("{path} is needed to start Windows, so it was left alone."));
+            return Some(format!(
+                "{path} is needed to start Windows, so it was left alone."
+            ));
         }
         None
     }
@@ -224,7 +252,10 @@ pub fn remove(
             }
         }
     }
-    Removal { result, removed_paths }
+    Removal {
+        result,
+        removed_paths,
+    }
 }
 
 fn describe(error: &std::io::Error) -> String {
@@ -298,8 +329,8 @@ fn retry_writable(path: &Path, remove: impl Fn() -> std::io::Result<()>) -> std:
 fn recycle(paths: &[String]) -> Result<(), String> {
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
     use windows::Win32::UI::Shell::{
-        FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOFX_RECYCLEONDELETE, FileOperation,
-        IFileOperation, IShellItem, SHCreateItemFromParsingName,
+        FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOFX_RECYCLEONDELETE,
+        FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
     };
     use windows::core::PCWSTR;
 
@@ -310,12 +341,19 @@ fn recycle(paths: &[String]) -> Result<(), String> {
         let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)
             .map_err(|error| format!("Couldn't reach the Recycle Bin: {error}"))?;
         operation
-            .SetOperationFlags(FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE)
+            .SetOperationFlags(
+                FOF_NOCONFIRMATION
+                    | FOF_SILENT
+                    | FOF_NOERRORUI
+                    | FOF_ALLOWUNDO
+                    | FOFX_RECYCLEONDELETE,
+            )
             .map_err(|error| format!("Couldn't reach the Recycle Bin: {error}"))?;
         let mut queued = 0usize;
         for path in paths {
             let wide = super::wide(path);
-            let item: Result<IShellItem, _> = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None);
+            let item: Result<IShellItem, _> =
+                SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None);
             if let Ok(item) = item {
                 if operation.DeleteItem(&item, None).is_ok() {
                     queued += 1;
@@ -353,7 +391,9 @@ pub fn recycle_bin_size() -> (u64, u64) {
 
 #[cfg(windows)]
 pub fn empty_recycle_bin() -> Result<RemoveResult, String> {
-    use windows::Win32::UI::Shell::{SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW};
+    use windows::Win32::UI::Shell::{
+        SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
+    };
     use windows::core::PCWSTR;
 
     let (bytes, items) = recycle_bin_size();
@@ -423,7 +463,10 @@ mod tests {
             r"C:\Tools\ce-desktop-tools.exe",
             "relative\\path",
         ] {
-            assert!(guard.refusal(path, false).is_some(), "{path} should be refused");
+            assert!(
+                guard.refusal(path, false).is_some(),
+                "{path} should be refused"
+            );
         }
     }
 

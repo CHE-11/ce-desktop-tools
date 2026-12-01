@@ -164,6 +164,11 @@ const TOOLS: &[Entry] = &[
         keywords: "disk space cleanup junk duplicates large files uninstall",
     },
     Entry {
+        id: "cleaner",
+        title: "Cleaner",
+        keywords: "caches wipe delete permanently build folders junk",
+    },
+    Entry {
         id: "network-explorer",
         title: "Network Explorer",
         keywords: "network processes connections foreground background",

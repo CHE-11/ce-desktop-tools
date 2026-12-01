@@ -12,8 +12,11 @@ import type {
   InstalledApp,
   JunkItem,
   RemoveResult,
+  RuleProblem,
   ScanProgress,
   ScanStatus,
+  StorageSaved,
+  StorageSettings,
 } from "../../../types/storage";
 
 export function storageDrives() {
@@ -104,4 +107,17 @@ export function storageApps() {
 /** Starts the app's own uninstaller and returns the app name. */
 export function storageUninstall(id: string) {
   return invoke<string>("storage_uninstall", { id });
+}
+
+export function storageSettings() {
+  return invoke<StorageSettings>("storage_settings");
+}
+
+/** Saves the rules and takes what they match out of scans already done. */
+export function storageSaveSettings(settings: StorageSettings) {
+  return invoke<StorageSaved>("storage_save_settings", { settings });
+}
+
+export function storageCheckRules(rules: string) {
+  return invoke<RuleProblem[]>("storage_check_rules", { rules });
 }

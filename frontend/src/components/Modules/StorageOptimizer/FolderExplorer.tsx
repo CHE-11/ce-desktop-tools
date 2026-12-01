@@ -64,6 +64,7 @@ export function FolderExplorer({
   busy,
   report,
   removePaths,
+  excludePath,
 }: FolderExplorerProps) {
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [sort, setSort] = useState<SortKey>("size");
@@ -228,7 +229,7 @@ export function FolderExplorer({
                 {header("size", "Size", "w-48")}
                 {header("files", "Files", "w-24")}
                 {header("modified", "Changed", "w-32")}
-                <th id="storage-folders-head-actions" className="w-28 py-1.5 pr-3">
+                <th id="storage-folders-head-actions" className="w-40 py-1.5 pr-3">
                   <span id="storage-folders-head-actions-label" className="sr-only">
                     Actions
                   </span>
@@ -292,6 +293,15 @@ export function FolderExplorer({
                         onClick={() => void revealPath(child.path).catch((caught) => report(messageOf(caught), true))}
                       >
                         Show
+                      </Button>
+                      <Button
+                        id={`${base}-exclude`}
+                        variant="ghost"
+                        size="xs"
+                        title={`Leave ${child.path} out of scans`}
+                        onClick={() => excludePath(child.path, child.isDir)}
+                      >
+                        Exclude
                       </Button>
                     </td>
                   </tr>

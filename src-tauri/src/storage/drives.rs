@@ -18,7 +18,9 @@ pub struct DriveInfo {
 
 #[cfg(windows)]
 pub fn list() -> Vec<DriveInfo> {
-    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
+    use windows::Win32::Storage::FileSystem::{
+        GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
+    };
     use windows::core::PCWSTR;
 
     const DRIVE_REMOVABLE: u32 = 2;
@@ -39,7 +41,12 @@ pub fn list() -> Vec<DriveInfo> {
         let mut free = 0u64;
         let mut total = 0u64;
         let read = unsafe {
-            GetDiskFreeSpaceExW(PCWSTR(root.as_ptr()), Some(&mut free), Some(&mut total), None)
+            GetDiskFreeSpaceExW(
+                PCWSTR(root.as_ptr()),
+                Some(&mut free),
+                Some(&mut total),
+                None,
+            )
         };
         if read.is_err() || total == 0 {
             continue;
@@ -92,7 +99,13 @@ pub fn cluster_size(letter: &str) -> u64 {
     let mut sectors = 0u32;
     let mut bytes = 0u32;
     let read = unsafe {
-        GetDiskFreeSpaceW(PCWSTR(root.as_ptr()), Some(&mut sectors), Some(&mut bytes), None, None)
+        GetDiskFreeSpaceW(
+            PCWSTR(root.as_ptr()),
+            Some(&mut sectors),
+            Some(&mut bytes),
+            None,
+            None,
+        )
     };
     if read.is_ok() && sectors > 0 && bytes > 0 {
         u64::from(sectors) * u64::from(bytes)

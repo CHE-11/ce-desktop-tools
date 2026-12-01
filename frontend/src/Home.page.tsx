@@ -22,6 +22,7 @@ import { AlwaysOnTop } from "./components/Modules/AlwaysOnTop";
 import { FolderRules } from "./components/Modules/FolderRules";
 import { Processes } from "./components/Modules/Processes";
 import { StorageOptimizer } from "./components/Modules/StorageOptimizer/StorageOptimizer";
+import { Cleaner } from "./components/Modules/Cleaner/Cleaner";
 import { AppCalls } from "./components/Modules/AppCalls";
 import { FileTools } from "./components/Modules/FileTools";
 import { AddToDesktop } from "./components/Modules/AddToDesktop";
@@ -365,6 +366,7 @@ export function HomePage() {
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {tool === "processes" ? <Processes /> : null}
           {tool === "storage" ? <StorageOptimizer /> : null}
+          {tool === "cleaner" ? <Cleaner /> : null}
           {tool === "network-explorer" ? <AppCalls /> : null}
           {tool === "file-tools" ? <FileTools /> : null}
           {tool === "add-to-desktop" ? <AddToDesktop /> : null}

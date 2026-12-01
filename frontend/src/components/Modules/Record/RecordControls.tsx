@@ -3,6 +3,7 @@ import { ArrowUpRight, Camera, CameraOff, ChevronDown, ChevronUp, Eraser, Highli
 import type { RecordCameraCorner, RecordCursor, RecordDrawTool, RecordStatus } from "../../../../../types/record";
 import { cn } from "../../../lib/cn";
 import {
+  onRecordSettings,
   onRecordStatus,
   recordClearStrokes,
   recordPause,
@@ -20,6 +21,7 @@ import {
   recordStop,
   recordUndoStroke,
 } from "../../../lib/record-client";
+import { toolbarScaleOf } from "../../../lib/toolbar-scale";
 import { rememberDrawWidth, readDrawWidth } from "./record-draw-style";
 import { clock } from "./time";
 
@@ -71,6 +73,7 @@ export function RecordControls() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>({ cameraCorner: "bottom-left", cursor: "system" });
   const [drawWidth, setDrawWidth] = useState(readDrawWidth);
+  const [toolbarScale, setToolbarScale] = useState(() => toolbarScaleOf(0));
 
   const apply = (next: RecordStatus) => {
     stamp.current = { elapsed: next.elapsedMs, at: performance.now() };
@@ -94,20 +97,25 @@ export function RecordControls() {
       if (!stop) apply(next);
     });
     void recordState()
-      .then((state) => setPrefs({ cameraCorner: state.settings.cameraCorner, cursor: state.settings.cursor }))
+      .then((state) => {
+        setPrefs({ cameraCorner: state.settings.cameraCorner, cursor: state.settings.cursor });
+        setToolbarScale(toolbarScaleOf(state.settings.toolbarScale));
+      })
       .catch(() => undefined);
+    const settingsListener = onRecordSettings((settings) => setToolbarScale(toolbarScaleOf(settings.toolbarScale)));
     return () => {
       stop = true;
       window.clearInterval(poll);
       window.clearInterval(clockTick);
       void listening.then((unlisten) => unlisten());
+      void settingsListener.then((unlisten) => unlisten());
     };
   }, []);
 
   useEffect(() => {
     const mode = hidden ? "hidden" : settingsOpen ? "settings" : status.drawing ? "tools" : "pill";
     void recordSetControlsMode(mode).catch(() => undefined);
-  }, [hidden, settingsOpen, status.drawing]);
+  }, [hidden, settingsOpen, status.drawing, toolbarScale]);
 
   const counting = status.phase === "countdown";
   const paused = status.phase === "paused";
@@ -126,7 +134,7 @@ export function RecordControls() {
 
   return (
     <div id="record-controls" className="flex h-full items-end justify-center overflow-visible bg-transparent p-1">
-      <div id="record-controls-bar" className="relative flex w-max flex-col items-end justify-end">
+      <div id="record-controls-bar" className="relative flex w-max flex-col items-end justify-end" style={{ zoom: toolbarScale }}>
         {settingsOpen && !hidden ? (
           <div id="record-controls-settings" className="absolute right-0 bottom-full z-10 mb-1 w-max rounded-lg bg-zinc-950/95 px-1 py-1 text-zinc-100 shadow-lg ring-1 ring-white/10">
             <p id="record-controls-corner-label" className="px-0.5 pb-0.5 text-[9px] leading-none tracking-wide text-zinc-500 uppercase">

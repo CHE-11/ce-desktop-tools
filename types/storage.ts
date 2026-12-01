@@ -34,6 +34,30 @@ export type ScanSummary = {
   /** Folders Windows would not open during a folder walk. */
   unreadable: number;
   note: string;
+  /** Files and folders left out by exclude rules. A folder counts once. */
+  excluded: number;
+  /** The rules changed in a way only a new scan can show. */
+  rulesOutdated: boolean;
+};
+
+/** The `storage` section of the settings file. */
+export type StorageSettings = {
+  /** One rule per line, like a `.gitignore`. */
+  exclude: string;
+};
+
+export type RuleProblem = {
+  /** 1-based. */
+  line: number;
+  text: string;
+  message: string;
+};
+
+export type StorageSaved = {
+  settings: StorageSettings;
+  problems: RuleProblem[];
+  /** Files and folders the new rules took out of scans already done. */
+  removed: number;
 };
 
 export type ScanStatus = {

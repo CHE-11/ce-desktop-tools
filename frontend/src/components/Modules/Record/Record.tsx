@@ -29,10 +29,11 @@ import {
   recordTargets,
   restoreMainWindow,
 } from "../../../lib/record-client";
+import { TOOLBAR_SCALE_MAX, TOOLBAR_SCALE_MIN } from "../../../lib/toolbar-scale";
 import { useSettingsSection } from "../../../lib/use-settings-section";
 import { Button } from "../../Button";
 import { HotkeyField } from "../../HotkeyField";
-import { SettingGroup, SettingRow, SETTING_SELECT } from "../../SettingRow";
+import { SettingGroup, SettingRow, SETTING_RANGE, SETTING_SELECT } from "../../SettingRow";
 import { Switch } from "../../Switch";
 import { RecordLibrary } from "./RecordLibrary";
 import { clock } from "./time";
@@ -381,6 +382,26 @@ export function Record() {
                       </option>
                     ))}
                   </select>
+                </SettingRow>
+              </SettingGroup>
+
+              <SettingGroup id="record-toolbar" title="Toolbar">
+                <SettingRow
+                  id="record-toolbar-size"
+                  title="Toolbar size"
+                  description={`${Math.round(settings.toolbarScale * 100)}%. The floating toolbar and its icons.`}
+                >
+                  <input
+                    id="record-toolbar-size-input"
+                    type="range"
+                    aria-label="Toolbar size"
+                    min={TOOLBAR_SCALE_MIN * 100}
+                    max={TOOLBAR_SCALE_MAX * 100}
+                    step={5}
+                    className={SETTING_RANGE}
+                    value={Math.round(settings.toolbarScale * 100)}
+                    onChange={(event) => update({ toolbarScale: Number(event.target.value) / 100 }, 300)}
+                  />
                 </SettingRow>
               </SettingGroup>
 

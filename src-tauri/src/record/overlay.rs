@@ -50,7 +50,7 @@ pub fn set_controls_mode(app: &AppHandle, mode: &str) -> Result<(), String> {
     let Some(window) = app.get_webview_window(CONTROLS) else {
         return Ok(());
     };
-    let scale = window.scale_factor().unwrap_or(1.0);
+    let scale = window.scale_factor().unwrap_or(1.0) * toolbar_factor();
     let (logical_w, logical_h) = match mode {
         "hidden" => (168.0, 48.0),
         "settings" => (460.0, 168.0),
@@ -191,8 +191,9 @@ fn place(app: &AppHandle, target: &Target, rect: Option<&ScreenRect>, camera: bo
     };
     if let Some(window) = app.get_webview_window(CONTROLS) {
         let scale = window.scale_factor().unwrap_or(1.0);
-        let width = (f64::from(PILL_W) * scale).round() as i32;
-        let height = (f64::from(PILL_H) * scale).round() as i32;
+        let factor = toolbar_factor();
+        let width = (f64::from(PILL_W) * scale * factor).round() as i32;
+        let height = (f64::from(PILL_H) * scale * factor).round() as i32;
         let gap = (12.0 * scale).round() as i32;
         let (x, y) = controls_spot(target, rect, width, height, gap);
         place_window(&window, x, y, width as u32, height as u32);
@@ -244,10 +245,26 @@ fn controls_spot(
     inside
 }
 
+fn toolbar_factor() -> f64 {
+    let scale = super::settings().toolbar_scale;
+    if scale.is_finite() && (0.75..=1.5).contains(&scale) {
+        return f64::from(scale);
+    }
+    1.0
+}
+
 fn open_page(app: &AppHandle, label: &str, flag: &str) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.destroy();
     }
+    let script = if label == CONTROLS {
+        format!(
+            "window.{flag} = true; window.__TOOLBAR_SCALE__ = {};",
+            toolbar_factor()
+        )
+    } else {
+        format!("window.{flag} = true")
+    };
     let window = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title(format!("Record {label}"))
         .inner_size(320.0, 120.0)
@@ -260,7 +277,7 @@ fn open_page(app: &AppHandle, label: &str, flag: &str) -> Result<(), String> {
         .always_on_top(true)
         .transparent(true)
         .disable_drag_drop_handler()
-        .initialization_script(format!("window.{flag} = true"))
+        .initialization_script(script)
         .build()
         .map_err(|error| error.to_string())?;
     if label == CAMERA {

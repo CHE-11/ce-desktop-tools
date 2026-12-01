@@ -3,6 +3,7 @@ mod app_calls;
 mod app_settings;
 mod app_shortcuts;
 mod ascii;
+mod cleaner;
 mod clipboard;
 mod color_picker;
 mod date_expand;
@@ -938,8 +939,7 @@ pub fn run() {
 
             let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", "Pause expansion", true, None::<&str>)?;
-            let awake =
-                MenuItem::with_id(app, "stay-awake", "Stay awake: on", true, None::<&str>)?;
+            let awake = MenuItem::with_id(app, "stay-awake", "Stay awake: on", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &pause, &awake, &quit])?;
             if let Some(expansion) = app.try_state::<Expansion>() {
@@ -1167,6 +1167,12 @@ pub fn run() {
             storage::commands::storage_dupes_result,
             storage::commands::storage_apps,
             storage::commands::storage_uninstall,
+            storage::commands::storage_settings,
+            storage::commands::storage_save_settings,
+            storage::commands::storage_check_rules,
+            cleaner::cleaner_scan,
+            cleaner::cleaner_measure,
+            cleaner::cleaner_wipe,
             record::commands::record_state,
             record::commands::record_save,
             record::commands::record_targets,

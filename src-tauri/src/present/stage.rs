@@ -238,17 +238,20 @@ fn fit_stages(app: &AppHandle, list: &[Screen]) -> Result<(), String> {
 }
 
 fn open_palette(app: &AppHandle, list: &[Screen]) -> Result<(), String> {
+    let script = format!(
+        "window.__PRESENT_PALETTE__ = true; window.__TOOLBAR_SCALE__ = {};",
+        toolbar_factor()
+    );
     let window = match app.get_webview_window(PALETTE) {
         Some(window) => window,
-        None => build(app, PALETTE, "window.__PRESENT_PALETTE__ = true")?,
+        None => build(app, PALETTE, &script)?,
     };
     let (x, y) = cursor();
     let screen = list
         .iter()
         .find(|screen| contains(screen.bounds, x, y))
         .unwrap_or(&list[0]);
-    let width = (PALETTE_W * screen.scale).round() as i32;
-    let height = (PALETTE_H * screen.scale).round() as i32;
+    let (width, height) = palette_size(screen);
     let gap = (PALETTE_GAP * screen.scale).round() as i32;
     let work = screen.work;
     let width = width.min(work.width);
@@ -268,6 +271,56 @@ fn open_palette(app: &AppHandle, list: &[Screen]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Grows or shrinks the palette in place. The bottom edge stays put.
+pub fn resize_palette(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(PALETTE) else {
+        return;
+    };
+    let list = match SCREENS.lock() {
+        Ok(slot) => slot.clone(),
+        Err(_) => return,
+    };
+    if list.is_empty() {
+        return;
+    }
+    let (Ok(position), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+        let _ = open_palette(app, &list);
+        return;
+    };
+    let center_x = position.x + size.width as i32 / 2;
+    let bottom = position.y + size.height as i32;
+    let screen = list
+        .iter()
+        .find(|screen| contains(screen.bounds, center_x, bottom.saturating_sub(1)))
+        .unwrap_or(&list[0]);
+    let (width, height) = palette_size(screen);
+    let x = (center_x - width / 2).clamp(screen.work.x, screen.work.x + screen.work.width - width);
+    let y = (bottom - height).clamp(screen.work.y, screen.work.y + screen.work.height - height);
+    place(
+        &window,
+        ScreenBox {
+            x,
+            y,
+            width,
+            height,
+        },
+    );
+}
+
+fn toolbar_factor() -> f64 {
+    f64::from(super::toolbar_scale())
+}
+
+fn palette_size(screen: &Screen) -> (i32, i32) {
+    let factor = toolbar_factor();
+    let width = (PALETTE_W * screen.scale * factor).round() as i32;
+    let height = (PALETTE_H * screen.scale * factor).round() as i32;
+    (
+        width.min(screen.work.width).max(1),
+        height.min(screen.work.height).max(1),
+    )
 }
 
 fn build(app: &AppHandle, label: &str, script: &str) -> Result<WebviewWindow, String> {

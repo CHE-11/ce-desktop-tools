@@ -119,7 +119,11 @@ pub fn parse_runs(bytes: &[u8]) -> Vec<Run> {
         let length_size = (header & 0x0F) as usize;
         let offset_size = (header >> 4) as usize;
         at += 1;
-        if length_size == 0 || length_size > 8 || offset_size > 8 || at + length_size + offset_size > bytes.len() {
+        if length_size == 0
+            || length_size > 8
+            || offset_size > 8
+            || at + length_size + offset_size > bytes.len()
+        {
             break;
         }
         let mut clusters = 0u64;
@@ -128,7 +132,10 @@ pub fn parse_runs(bytes: &[u8]) -> Vec<Run> {
         }
         at += length_size;
         if offset_size == 0 {
-            runs.push(Run { lcn: None, clusters });
+            runs.push(Run {
+                lcn: None,
+                clusters,
+            });
             continue;
         }
         let mut delta = 0i64;
@@ -148,7 +155,9 @@ pub fn parse_runs(bytes: &[u8]) -> Vec<Run> {
 }
 
 fn filetime_unix(ticks: u64) -> u32 {
-    (ticks / 10_000_000).saturating_sub(11_644_473_600).min(u64::from(u32::MAX)) as u32
+    (ticks / 10_000_000)
+        .saturating_sub(11_644_473_600)
+        .min(u64::from(u32::MAX)) as u32
 }
 
 /// Reads one record after its fixup is applied. `None` when it is not a file record.
@@ -202,7 +211,9 @@ pub fn parse_record(record: &[u8]) -> Option<Record> {
                         .collect();
                     let better = match &parsed.name {
                         None => true,
-                        Some((_, _, current)) => *current == NAMESPACE_DOS && namespace != NAMESPACE_DOS,
+                        Some((_, _, current)) => {
+                            *current == NAMESPACE_DOS && namespace != NAMESPACE_DOS
+                        }
                     };
                     if better {
                         parsed.name = Some((String::from_utf16_lossy(&units), parent, namespace));
@@ -302,7 +313,11 @@ struct Table {
 
 impl Table {
     fn merge(&mut self, number: usize, record: Record) {
-        let target = if record.base != 0 { record.base as usize } else { number };
+        let target = if record.base != 0 {
+            record.base as usize
+        } else {
+            number
+        };
         let Some(slot) = self.slots.get_mut(target) else {
             return;
         };
@@ -311,7 +326,8 @@ impl Table {
             slot.is_dir = record.is_dir;
         }
         if let Some((name, parent, namespace)) = record.name {
-            let better = !slot.has_name || (slot.namespace == NAMESPACE_DOS && namespace != NAMESPACE_DOS);
+            let better =
+                !slot.has_name || (slot.namespace == NAMESPACE_DOS && namespace != NAMESPACE_DOS);
             if better {
                 slot.name_start = self.names.len() as u32;
                 slot.name_len = name.len().min(u16::MAX as usize) as u16;
@@ -333,7 +349,9 @@ impl Table {
 
     fn name(&self, slot: &Slot) -> &str {
         let start = slot.name_start as usize;
-        self.names.get(start..start + slot.name_len as usize).unwrap_or("")
+        self.names
+            .get(start..start + slot.name_len as usize)
+            .unwrap_or("")
     }
 }
 
@@ -400,7 +418,11 @@ pub fn scan(letter: &str, progress: &Progress) -> Result<TreeBuilder, String> {
 
     let boot = parse_boot(&read_at(0, 4096, 4096)?)?;
     let sector = boot.bytes_per_sector.max(512);
-    let mut first = read_at(boot.mft_lcn * boot.bytes_per_cluster, boot.record_size, sector)?;
+    let mut first = read_at(
+        boot.mft_lcn * boot.bytes_per_cluster,
+        boot.record_size,
+        sector,
+    )?;
     if !apply_fixup(&mut first) {
         return Err("the first MFT record is damaged".into());
     }
@@ -526,17 +548,31 @@ mod tests {
     #[test]
     fn run_lists_use_signed_offsets_from_the_previous_run() {
         // 0x18 clusters at LCN 0x5634, then 0x10 clusters 0x100 before that, then a sparse run.
-        let bytes = [0x21, 0x18, 0x34, 0x56, 0x21, 0x10, 0x00, 0xFF, 0x01, 0x05, 0x00];
+        let bytes = [
+            0x21, 0x18, 0x34, 0x56, 0x21, 0x10, 0x00, 0xFF, 0x01, 0x05, 0x00,
+        ];
         let runs = parse_runs(&bytes);
         assert_eq!(
             runs,
             vec![
-                Run { lcn: Some(0x5634), clusters: 0x18 },
-                Run { lcn: Some(0x5534), clusters: 0x10 },
-                Run { lcn: None, clusters: 5 },
+                Run {
+                    lcn: Some(0x5634),
+                    clusters: 0x18
+                },
+                Run {
+                    lcn: Some(0x5534),
+                    clusters: 0x10
+                },
+                Run {
+                    lcn: None,
+                    clusters: 5
+                },
             ]
         );
-        assert_eq!(disk_offset(&runs, 4096, 4096 * 0x18 + 10), Some(0x5534 * 4096 + 10));
+        assert_eq!(
+            disk_offset(&runs, 4096, 4096 * 0x18 + 10),
+            Some(0x5534 * 4096 + 10)
+        );
     }
 
     fn sample_record() -> Vec<u8> {
@@ -632,7 +668,11 @@ mod tests {
                 ..Record::default()
             },
         );
-        let index = build("C:", &table).finish("C:", super::super::ScanMethod::Mft);
+        let index = build("C:", &table).finish(
+            "C:",
+            super::super::ScanMethod::Mft,
+            &super::super::exclude::Exclude::none(),
+        );
         assert_eq!(index.size_of(r"C:\Users"), Some(5000));
         assert_eq!(index.size_of(r"C:\Users\big.iso"), Some(5000));
     }

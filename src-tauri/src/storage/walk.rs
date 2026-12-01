@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::Progress;
+use super::exclude::{Exclude, child_path};
 use super::tree::{Entry, TreeBuilder};
 
 const ATTR_DIRECTORY: u32 = 0x10;
@@ -33,34 +34,54 @@ impl RawEntry {
 struct Walk<'a> {
     builder: Mutex<TreeBuilder>,
     progress: &'a Progress,
+    exclude: &'a Exclude,
     unreadable: AtomicU32,
+    excluded: AtomicU32,
     cluster: u64,
 }
 
-pub fn scan(letter: &str, progress: &Progress) -> Result<(TreeBuilder, u32), String> {
+pub struct Walked {
+    pub builder: TreeBuilder,
+    pub unreadable: u32,
+    pub excluded: u32,
+}
+
+/// Folders and files `exclude` matches are skipped without being opened.
+pub fn scan(letter: &str, progress: &Progress, exclude: &Exclude) -> Result<Walked, String> {
     let walk = Walk {
         builder: Mutex::new(TreeBuilder::with_root(letter)),
         progress,
+        exclude,
         unreadable: AtomicU32::new(0),
+        excluded: AtomicU32::new(0),
         cluster: super::drives::cluster_size(letter).max(1),
     };
     let root = format!("{letter}\\");
     let walk_ref = &walk;
     rayon::scope(|scope| {
-        scope.spawn(move |scope| visit(scope, walk_ref, 0, root));
+        scope.spawn(move |scope| visit(scope, walk_ref, 0, root, String::new()));
     });
     if progress.cancelled() {
         return Err("Scan cancelled.".into());
     }
-    let unreadable = walk.unreadable.load(Ordering::Relaxed);
-    let builder = walk
-        .builder
-        .into_inner()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    Ok((builder, unreadable))
+    Ok(Walked {
+        unreadable: walk.unreadable.load(Ordering::Relaxed),
+        excluded: walk.excluded.load(Ordering::Relaxed),
+        builder: walk
+            .builder
+            .into_inner()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    })
 }
 
-fn visit<'scope>(scope: &rayon::Scope<'scope>, walk: &'scope Walk<'scope>, id: u32, path: String) {
+/// `relative` is `path` under the drive root with `/` between folders, for exclude rules.
+fn visit<'scope>(
+    scope: &rayon::Scope<'scope>,
+    walk: &'scope Walk<'scope>,
+    id: u32,
+    path: String,
+    relative: String,
+) {
     if walk.progress.cancelled() {
         return;
     }
@@ -68,6 +89,7 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, walk: &'scope Walk<'scope>, id: u
         walk.unreadable.fetch_add(1, Ordering::Relaxed);
         return;
     };
+    let filter = !walk.exclude.is_empty();
     let mut folders = Vec::new();
     let mut bytes = 0u64;
     let mut files = 0u64;
@@ -78,6 +100,16 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, walk: &'scope Walk<'scope>, id: u
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         for entry in &entries {
             let is_dir = entry.is_dir();
+            let child_relative = if filter {
+                let child = child_path(&relative, &entry.name);
+                if walk.exclude.excludes(&child, is_dir) {
+                    walk.excluded.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                child
+            } else {
+                String::new()
+            };
             let allocated = if is_dir {
                 0
             } else if entry.attributes & ATTR_PARTIAL != 0 {
@@ -99,7 +131,7 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, walk: &'scope Walk<'scope>, id: u
             if is_dir {
                 // A junction or symlink points at a folder that is counted where it really lives.
                 if !entry.is_reparse() {
-                    folders.push((child, join(&path, &entry.name)));
+                    folders.push((child, join(&path, &entry.name), child_relative));
                 }
             } else {
                 bytes += entry.size;
@@ -111,8 +143,8 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, walk: &'scope Walk<'scope>, id: u
     if let Ok(mut current) = walk.progress.current.try_lock() {
         current.clone_from(&path);
     }
-    for (child, child_path) in folders {
-        scope.spawn(move |scope| visit(scope, walk, child, child_path));
+    for (child, folder, folder_relative) in folders {
+        scope.spawn(move |scope| visit(scope, walk, child, folder, folder_relative));
     }
 }
 
@@ -149,8 +181,8 @@ fn raw_entry(data: &windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW) -> Ra
 #[cfg(windows)]
 pub fn read_dir(path: &str) -> Result<Vec<RawEntry>, String> {
     use windows::Win32::Storage::FileSystem::{
-        FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW,
-        FindNextFileW, WIN32_FIND_DATAW,
+        FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchNameMatch,
+        FindFirstFileExW, FindNextFileW, WIN32_FIND_DATAW,
     };
     use windows::core::PCWSTR;
 
@@ -281,7 +313,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_folder_measures_its_files() {
-        let folder = std::env::temp_dir().join(format!("ce-storage-measure-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("ce-storage-measure-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("inner")).unwrap();
         std::fs::write(folder.join("a.bin"), vec![0u8; 1000]).unwrap();
         std::fs::write(folder.join("inner").join("b.bin"), vec![0u8; 24]).unwrap();

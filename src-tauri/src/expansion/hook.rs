@@ -687,7 +687,11 @@ fn apply_raw_keyboard(hwnd: windows::Win32::Foundation::HWND, watch: bool) {
         usUsagePage: 0x01,
         usUsage: 0x06,
         dwFlags: if watch { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
-        hwndTarget: if watch { hwnd } else { HWND(std::ptr::null_mut()) },
+        hwndTarget: if watch {
+            hwnd
+        } else {
+            HWND(std::ptr::null_mut())
+        },
     }];
     let registered =
         unsafe { RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32) };

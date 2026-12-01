@@ -53,7 +53,8 @@ const fn spec(
 }
 
 const BROWSER_NOTE: &str = "Pages load a little slower the first time. Close the browser first, or files it has open are skipped.";
-const APP_NOTE: &str = "The app rebuilds its cache. Close it first, or files it has open are skipped.";
+const APP_NOTE: &str =
+    "The app rebuilds its cache. Close it first, or files it has open are skipped.";
 const PACKAGE_NOTE: &str = "Packages download again the next time a project needs them.";
 
 const SPECS: &[Spec] = &[
@@ -91,7 +92,9 @@ const SPECS: &[Spec] = &[
         "Update pieces Windows keeps to share with other PCs.",
         "safe",
         true,
-        &["%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache"],
+        &[
+            "%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache",
+        ],
     ),
     spec(
         "user-crash-dumps",
@@ -109,7 +112,11 @@ const SPECS: &[Spec] = &[
         "Memory dumps from blue screens.",
         "safe",
         true,
-        &["%SystemRoot%\\Minidump", "%SystemRoot%\\MEMORY.DMP", "%SystemRoot%\\LiveKernelReports"],
+        &[
+            "%SystemRoot%\\Minidump",
+            "%SystemRoot%\\MEMORY.DMP",
+            "%SystemRoot%\\LiveKernelReports",
+        ],
     ),
     spec(
         "user-error-reports",
@@ -300,7 +307,15 @@ const SPECS: &[Spec] = &[
         false,
         &["%LOCALAPPDATA%\\Spotify\\Storage"],
     ),
-    spec("npm-cache", "dev", "npm cache", PACKAGE_NOTE, "review", false, &["%LOCALAPPDATA%\\npm-cache"]),
+    spec(
+        "npm-cache",
+        "dev",
+        "npm cache",
+        PACKAGE_NOTE,
+        "review",
+        false,
+        &["%LOCALAPPDATA%\\npm-cache"],
+    ),
     spec(
         "pnpm-store",
         "dev",
@@ -310,9 +325,33 @@ const SPECS: &[Spec] = &[
         false,
         &["%LOCALAPPDATA%\\pnpm\\store", "%LOCALAPPDATA%\\pnpm-cache"],
     ),
-    spec("yarn-cache", "dev", "Yarn cache", PACKAGE_NOTE, "review", false, &["%LOCALAPPDATA%\\Yarn\\Cache"]),
-    spec("pip-cache", "dev", "pip cache", PACKAGE_NOTE, "review", false, &["%LOCALAPPDATA%\\pip\\cache"]),
-    spec("uv-cache", "dev", "uv cache", PACKAGE_NOTE, "review", false, &["%LOCALAPPDATA%\\uv\\cache"]),
+    spec(
+        "yarn-cache",
+        "dev",
+        "Yarn cache",
+        PACKAGE_NOTE,
+        "review",
+        false,
+        &["%LOCALAPPDATA%\\Yarn\\Cache"],
+    ),
+    spec(
+        "pip-cache",
+        "dev",
+        "pip cache",
+        PACKAGE_NOTE,
+        "review",
+        false,
+        &["%LOCALAPPDATA%\\pip\\cache"],
+    ),
+    spec(
+        "uv-cache",
+        "dev",
+        "uv cache",
+        PACKAGE_NOTE,
+        "review",
+        false,
+        &["%LOCALAPPDATA%\\uv\\cache"],
+    ),
     spec(
         "cargo-cache",
         "dev",
@@ -333,11 +372,38 @@ const SPECS: &[Spec] = &[
         PACKAGE_NOTE,
         "review",
         false,
-        &["%LOCALAPPDATA%\\NuGet\\v3-cache", "%LOCALAPPDATA%\\NuGet\\Cache"],
+        &[
+            "%LOCALAPPDATA%\\NuGet\\v3-cache",
+            "%LOCALAPPDATA%\\NuGet\\Cache",
+        ],
     ),
-    spec("gradle-cache", "dev", "Gradle cache", PACKAGE_NOTE, "review", false, &["%USERPROFILE%\\.gradle\\caches"]),
-    spec("go-cache", "dev", "Go build cache", "Go rebuilds what it needs.", "review", false, &["%LOCALAPPDATA%\\go-build"]),
-    spec("bun-cache", "dev", "Bun cache", PACKAGE_NOTE, "review", false, &["%USERPROFILE%\\.bun\\install\\cache"]),
+    spec(
+        "gradle-cache",
+        "dev",
+        "Gradle cache",
+        PACKAGE_NOTE,
+        "review",
+        false,
+        &["%USERPROFILE%\\.gradle\\caches"],
+    ),
+    spec(
+        "go-cache",
+        "dev",
+        "Go build cache",
+        "Go rebuilds what it needs.",
+        "review",
+        false,
+        &["%LOCALAPPDATA%\\go-build"],
+    ),
+    spec(
+        "bun-cache",
+        "dev",
+        "Bun cache",
+        PACKAGE_NOTE,
+        "review",
+        false,
+        &["%USERPROFILE%\\.bun\\install\\cache"],
+    ),
     Spec {
         id: "windows-old",
         category: "system",
@@ -401,14 +467,16 @@ pub struct JunkItem {
     pub action: String,
 }
 
-fn expand_vars(template: &str) -> Option<String> {
+pub(super) fn expand_vars(template: &str) -> Option<String> {
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = rest.find('%') {
         out.push_str(&rest[..start]);
         let after = &rest[start + 1..];
         let end = after.find('%')?;
-        let value = std::env::var(&after[..end]).ok().filter(|value| !value.is_empty())?;
+        let value = std::env::var(&after[..end])
+            .ok()
+            .filter(|value| !value.is_empty())?;
         out.push_str(value.trim_end_matches('\\'));
         rest = &after[end + 1..];
     }
@@ -427,7 +495,10 @@ fn expand(template: &str) -> Vec<String> {
         for base in current {
             if part == "*" {
                 if let Ok(entries) = walk::read_dir(&base) {
-                    for entry in entries.into_iter().filter(|entry| entry.is_dir() && !entry.is_reparse()) {
+                    for entry in entries
+                        .into_iter()
+                        .filter(|entry| entry.is_dir() && !entry.is_reparse())
+                    {
                         next.push(format!("{base}\\{}", entry.name));
                     }
                 }
@@ -439,7 +510,10 @@ fn expand(template: &str) -> Vec<String> {
         }
         current = next;
     }
-    current.into_iter().filter(|path| walk::stat(path).is_some()).collect()
+    current
+        .into_iter()
+        .filter(|path| walk::stat(path).is_some())
+        .collect()
 }
 
 /// What cleaning a spec would remove: the files themselves, or what is inside each folder.
@@ -467,17 +541,25 @@ fn targets(spec: &Spec) -> Vec<String> {
 }
 
 fn measure_spec(spec: &Spec) -> JunkItem {
-    let paths: Vec<String> = spec.paths.iter().flat_map(|template| expand(template)).collect();
+    let paths: Vec<String> = spec
+        .paths
+        .iter()
+        .flat_map(|template| expand(template))
+        .collect();
     let (size, files) = match spec.action {
         Action::EmptyRecycleBin => remove::recycle_bin_size(),
         Action::Info => paths
             .iter()
             .map(|path| walk::measure(path))
-            .fold((0, 0), |(size, files), (more, count)| (size + more, files + u64::from(count))),
+            .fold((0, 0), |(size, files), (more, count)| {
+                (size + more, files + u64::from(count))
+            }),
         Action::Clean => targets(spec)
             .iter()
             .map(|path| walk::measure(path))
-            .fold((0, 0), |(size, files), (more, count)| (size + more, files + u64::from(count))),
+            .fold((0, 0), |(size, files), (more, count)| {
+                (size + more, files + u64::from(count))
+            }),
     };
     JunkItem {
         id: spec.id.into(),
@@ -526,13 +608,31 @@ pub fn clean(ids: &[String], permanent: bool, guard: &Guard) -> Result<Removal, 
             Action::EmptyRecycleBin => result.absorb(remove::empty_recycle_bin()?),
             Action::Clean => {
                 let paths = targets(spec);
-                let removal = remove::remove(&paths, permanent, guard, true, |path| walk::measure(path).0);
+                let removal =
+                    remove::remove(&paths, permanent, guard, true, |path| walk::measure(path).0);
                 result.absorb(removal.result);
                 removed_paths.extend(removal.removed_paths);
             }
         }
     }
-    Ok(Removal { result, removed_paths })
+    Ok(Removal {
+        result,
+        removed_paths,
+    })
+}
+
+/// Info-only specs are shown and never cleaned.
+pub(crate) fn is_info(id: &str) -> bool {
+    SPECS
+        .iter()
+        .any(|spec| spec.id == id && matches!(spec.action, Action::Info))
+}
+
+/// A cache id Cleaner may pass to [`clean`]. Info-only specs are left out.
+pub(crate) fn is_cleanable(id: &str) -> bool {
+    SPECS
+        .iter()
+        .any(|spec| spec.id == id && !matches!(spec.action, Action::Info))
 }
 
 #[cfg(test)]
@@ -556,6 +656,10 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), SPECS.len());
-        assert!(SPECS.iter().all(|spec| spec.id == "recycle-bin" || !spec.paths.is_empty()));
+        assert!(
+            SPECS
+                .iter()
+                .all(|spec| spec.id == "recycle-bin" || !spec.paths.is_empty())
+        );
     }
 }

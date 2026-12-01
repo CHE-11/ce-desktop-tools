@@ -212,6 +212,8 @@ struct PortableFile {
     record: crate::record::RecordFile,
     #[serde(default)]
     present: crate::present::PresentFile,
+    #[serde(default)]
+    storage: crate::storage::StorageFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -316,6 +318,7 @@ impl Default for PortableFile {
             clip_cleaner: crate::clipboard::ClipCleanerFile::default(),
             record: crate::record::RecordFile::default(),
             present: crate::present::PresentFile::default(),
+            storage: crate::storage::StorageFile::default(),
         }
     }
 }
@@ -666,6 +669,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("present")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        storage: settings
+            .get("storage")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -697,6 +704,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("clipCleaner", json!(file.clip_cleaner));
     store.set("record", json!(file.record));
     store.set("present", json!(file.present));
+    store.set("storage", json!(file.storage));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -860,7 +868,26 @@ impl PortableFile {
         self.clip_cleaner.normalize();
         self.record.normalize();
         self.present.normalize();
+        self.storage.normalize();
     }
+}
+
+pub fn load_storage(app: &AppHandle) -> Result<crate::storage::StorageFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.storage;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_storage(
+    app: &AppHandle,
+    mut next: crate::storage::StorageFile,
+) -> Result<crate::storage::StorageFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.storage = next)?;
+    Ok(saved)
 }
 
 pub fn load_record(app: &AppHandle) -> Result<crate::record::RecordFile, String> {
@@ -1106,7 +1133,10 @@ fn normalize_theme(value: &str) -> String {
 
 fn normalize_font_family(value: &str) -> String {
     let value = value.trim();
-    if FONT_FAMILIES.iter().any(|family| family.eq_ignore_ascii_case(value)) {
+    if FONT_FAMILIES
+        .iter()
+        .any(|family| family.eq_ignore_ascii_case(value))
+    {
         FONT_FAMILIES
             .iter()
             .find(|family| family.eq_ignore_ascii_case(value))
@@ -1186,9 +1216,8 @@ fn folder_plan(previous: &str, next: &str, destination_exists: bool) -> FolderPl
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_VAULT_LOCK_MINUTES, DEFAULT_ZOOM, FolderPlan, PortableFile, clamp_zoom, folder_plan,
-        normalize_folder,
-        same_folder, write_portable_file,
+        DEFAULT_VAULT_LOCK_MINUTES, DEFAULT_ZOOM, FolderPlan, PortableFile, clamp_zoom,
+        folder_plan, normalize_folder, same_folder, write_portable_file,
     };
 
     #[test]
@@ -1312,6 +1341,7 @@ mod tests {
         assert_eq!(loaded.color_picker.default_format, "HEX");
         assert!(!loaded.clip_cleaner.enabled);
         assert!(loaded.clip_cleaner.rules.is_empty());
+        assert!(loaded.storage.exclude.is_empty());
         assert!(
             loaded
                 .color_picker
@@ -1338,6 +1368,7 @@ mod tests {
         next.toolbar_labels = true;
         next.run_at_startup = true;
         next.vault_lock_minutes = 45;
+        next.storage.exclude = "node_modules/\r\n*.iso".into();
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1363,6 +1394,8 @@ mod tests {
         assert!(raw.contains("\"screenRuler\""));
         assert!(raw.contains("\"colorPicker\""));
         assert!(raw.contains("\"clipCleaner\""));
+        assert!(raw.contains("\"storage\""));
+        assert_eq!(saved.storage.exclude, "node_modules/\n*.iso");
         assert!(saved.clip_cleaner.enabled);
         assert_eq!(saved.clip_cleaner.rules.len(), 1);
         assert_eq!(saved.clip_cleaner.rules[0].find, "\\s+$");

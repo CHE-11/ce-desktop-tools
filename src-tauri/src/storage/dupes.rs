@@ -121,7 +121,13 @@ pub struct Dupes {
 }
 
 impl Dupes {
-    pub fn start(&self, app: AppHandle, drive: String, min_size: u64, candidates: Vec<Vec<Candidate>>) -> Result<DupesProgress, String> {
+    pub fn start(
+        &self,
+        app: AppHandle,
+        drive: String,
+        min_size: u64,
+        candidates: Vec<Vec<Candidate>>,
+    ) -> Result<DupesProgress, String> {
         let job = {
             let mut shared = lock(&self.shared);
             if let Some(job) = &shared.job {
@@ -201,14 +207,19 @@ impl Dupes {
 
     pub fn clear_drive(&self, drive: &str) {
         let mut shared = lock(&self.shared);
-        if shared.result.as_ref().is_some_and(|result| result.drive == drive) {
+        if shared
+            .result
+            .as_ref()
+            .is_some_and(|result| result.drive == drive)
+        {
             shared.result = None;
         }
     }
 
     /// Drops removed files from the last result, and groups left with one file.
     pub fn forget(&self, paths: &[String]) {
-        let gone: std::collections::HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
+        let gone: std::collections::HashSet<String> =
+            paths.iter().map(|path| path.to_lowercase()).collect();
         let mut shared = lock(&self.shared);
         let Some(result) = shared.result.as_mut() else {
             return;
@@ -264,7 +275,11 @@ fn fingerprint(path: &str, size: u64, stage: Stage, job: &Job) -> Option<u128> {
 }
 
 /// Splits each group by the hash of one stage. Files that cannot be read drop out.
-fn split(groups: Vec<Vec<Candidate>>, stage: Stage, job: &Job) -> Result<Vec<Vec<(Candidate, u128)>>, String> {
+fn split(
+    groups: Vec<Vec<Candidate>>,
+    stage: Stage,
+    job: &Job,
+) -> Result<Vec<Vec<(Candidate, u128)>>, String> {
     let total: u64 = groups.iter().map(|group| group.len() as u64).sum();
     let bytes: u64 = groups
         .iter()
@@ -276,7 +291,11 @@ fn split(groups: Vec<Vec<Candidate>>, stage: Stage, job: &Job) -> Result<Vec<Vec
             _ => "quick",
         },
         total,
-        if matches!(stage, Stage::Full) { bytes } else { 0 },
+        if matches!(stage, Stage::Full) {
+            bytes
+        } else {
+            0
+        },
     );
     let split: Vec<Vec<(Candidate, u128)>> = groups
         .into_par_iter()
@@ -307,9 +326,11 @@ fn strip(groups: Vec<Vec<(Candidate, u128)>>) -> Vec<Vec<Candidate>> {
 
 fn find(job: &Job, candidates: Vec<Vec<Candidate>>) -> Result<Vec<DuplicateGroup>, String> {
     let head = split(candidates, Stage::Head, job)?;
-    let (small, large): (Vec<_>, Vec<_>) = head
-        .into_iter()
-        .partition(|group| group.first().is_some_and(|(file, _)| file.size <= SAMPLE * 2));
+    let (small, large): (Vec<_>, Vec<_>) = head.into_iter().partition(|group| {
+        group
+            .first()
+            .is_some_and(|(file, _)| file.size <= SAMPLE * 2)
+    });
     let tail = split(strip(large), Stage::Tail, job)?;
     let full = split(strip(tail), Stage::Full, job)?;
 
@@ -357,7 +378,9 @@ fn distinct_files(files: Vec<Candidate>) -> Vec<DuplicateFile> {
 fn file_id(path: &str) -> Option<(u32, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
 
     let file = std::fs::File::open(path).ok()?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -431,7 +454,11 @@ mod tests {
 
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].size, 300 * 1024);
-        let names: Vec<&str> = groups[0].files.iter().map(|file| file.name.as_str()).collect();
+        let names: Vec<&str> = groups[0]
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect();
         assert_eq!(names.len(), 2);
         assert!(names.contains(&"a.bin") && names.contains(&"b.bin"));
         assert_eq!(groups[1].wasted, 4);

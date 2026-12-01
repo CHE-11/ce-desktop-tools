@@ -69,6 +69,13 @@ pub struct RecordFile {
     /// What the hotkey records: `display` (the screen under the pointer), `window` (the window
     /// in front), or `region` (drag to choose).
     pub source: String,
+    /// Floating toolbar scale. 1 is the normal size of the bar and its icons.
+    #[serde(default = "default_toolbar_scale")]
+    pub toolbar_scale: f32,
+}
+
+fn default_toolbar_scale() -> f32 {
+    1.0
 }
 
 impl Default for RecordFile {
@@ -85,6 +92,7 @@ impl Default for RecordFile {
             camera_corner: "bottom-left".into(),
             cursor: "system".into(),
             source: "display".into(),
+            toolbar_scale: default_toolbar_scale(),
         }
     }
 }
@@ -106,7 +114,15 @@ impl RecordFile {
         if !SOURCES.contains(&self.source.as_str()) {
             self.source = fallback.source;
         }
+        self.toolbar_scale = known_toolbar_scale(self.toolbar_scale);
     }
+}
+
+fn known_toolbar_scale(scale: f32) -> f32 {
+    if scale.is_finite() && (0.75..=1.5).contains(&scale) {
+        return scale;
+    }
+    default_toolbar_scale()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -141,6 +157,7 @@ impl Record {
         }
         let saved = crate::app_settings::save_record(&self.app, next)?;
         self.apply(saved.clone());
+        let _ = self.app.emit("record-settings", &saved);
         Ok(state_of(saved))
     }
 
@@ -1247,6 +1264,23 @@ mod tests {
         assert_eq!(file.camera_corner, "bottom-left");
         assert_eq!(file.hotkey, DEFAULT_HOTKEY_FOR_TEST);
         assert!(!file.microphone);
+        assert_eq!(file.toolbar_scale, 1.0);
+    }
+
+    #[test]
+    fn toolbar_scale_missing_stays_one_and_a_bad_value_falls_back() {
+        let mut missing: RecordFile = serde_json::from_str(r#"{"microphone":false}"#).unwrap();
+        missing.normalize();
+        assert_eq!(missing.toolbar_scale, 1.0);
+        assert!(!missing.microphone);
+
+        let mut bad: RecordFile = serde_json::from_str(r#"{"toolbarScale":0}"#).unwrap();
+        bad.normalize();
+        assert_eq!(bad.toolbar_scale, 1.0);
+
+        let mut kept: RecordFile = serde_json::from_str(r#"{"toolbarScale":1.5}"#).unwrap();
+        kept.normalize();
+        assert_eq!(kept.toolbar_scale, 1.5);
     }
 
     const DEFAULT_HOTKEY_FOR_TEST: &str = super::DEFAULT_HOTKEY;

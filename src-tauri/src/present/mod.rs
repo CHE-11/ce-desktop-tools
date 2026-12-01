@@ -9,7 +9,7 @@ pub mod commands;
 mod lens;
 mod stage;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,8 @@ pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Win+P";
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static SETTINGS: Mutex<Option<PresentFile>> = Mutex::new(None);
+/// Toolbar scale times 100, so the palette can read it without taking the settings lock.
+static TOOLBAR_SCALE: AtomicU32 = AtomicU32::new(100);
 static LIVE: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 static HOLD_ESCAPE: AtomicBool = AtomicBool::new(false);
@@ -46,6 +48,13 @@ pub struct PresentFile {
     pub radius: f32,
     /// Draws the large circle around the pointer while the cursor tool is selected.
     pub circle: bool,
+    /// Floating toolbar scale. 1 is the normal size of the bar and its icons.
+    #[serde(default = "default_toolbar_scale")]
+    pub toolbar_scale: f32,
+}
+
+fn default_toolbar_scale() -> f32 {
+    1.0
 }
 
 impl Default for PresentFile {
@@ -60,6 +69,7 @@ impl Default for PresentFile {
             spread: 240.0,
             radius: 12.0,
             circle: false,
+            toolbar_scale: default_toolbar_scale(),
         }
     }
 }
@@ -74,6 +84,7 @@ impl PresentFile {
         self.dim = known_dim(self.dim).unwrap_or(fallback.dim);
         self.spread = known_spread(self.spread).unwrap_or(fallback.spread);
         self.radius = known_radius(self.radius).unwrap_or(fallback.radius);
+        self.toolbar_scale = known_toolbar_scale(self.toolbar_scale);
     }
 }
 
@@ -99,8 +110,13 @@ impl Present {
         if next.enabled {
             crate::hotkeys::check_free(HotkeyId::Present, &next.hotkey)?;
         }
+        let previous = toolbar_scale();
         let saved = crate::app_settings::save_present(&self.app, next)?;
         apply(saved.clone());
+        if is_on() && (toolbar_scale() - previous).abs() > 0.004 {
+            stage::resize_palette(&self.app);
+            let _ = self.app.emit("present-changed", state());
+        }
         Ok(saved)
     }
 
@@ -112,10 +128,21 @@ impl Present {
 }
 
 fn apply(file: PresentFile) {
+    publish_toolbar_scale(file.toolbar_scale);
     crate::hotkeys::publish(HotkeyId::Present, file.enabled, &file.hotkey);
     if let Ok(mut slot) = SETTINGS.lock() {
         *slot = Some(file);
     }
+}
+
+fn publish_toolbar_scale(scale: f32) {
+    let stored = (known_toolbar_scale(scale) * 100.0).round() as u32;
+    TOOLBAR_SCALE.store(stored, Ordering::Relaxed);
+}
+
+/// The floating toolbar's scale. 1 is the normal size.
+pub(crate) fn toolbar_scale() -> f32 {
+    TOOLBAR_SCALE.load(Ordering::Relaxed) as f32 / 100.0
 }
 
 fn settings() -> PresentFile {
@@ -192,6 +219,8 @@ pub struct PresentState {
     pub zoom: Option<PresentRect>,
     pub zoom_monitor: Option<usize>,
     pub monitors: usize,
+    /// Floating toolbar scale. 1 is the normal size of the bar and its icons.
+    pub toolbar_scale: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -570,6 +599,7 @@ fn snapshot(slot: &Option<LiveSession>) -> PresentState {
             zoom: live.zoom,
             zoom_monitor: live.zoom_monitor,
             monitors,
+            toolbar_scale: toolbar_scale(),
         },
         None => {
             let file = settings();
@@ -590,6 +620,7 @@ fn snapshot(slot: &Option<LiveSession>) -> PresentState {
                 zoom: None,
                 zoom_monitor: None,
                 monitors,
+                toolbar_scale: toolbar_scale(),
             }
         }
     }
@@ -615,6 +646,13 @@ fn known_spread(spread: f32) -> Result<f32, String> {
         return Err("Present spread is a circle size in pixels.".into());
     }
     Ok(spread.clamp(64.0, 560.0))
+}
+
+fn known_toolbar_scale(scale: f32) -> f32 {
+    if scale.is_finite() && (0.75..=1.5).contains(&scale) {
+        return scale;
+    }
+    default_toolbar_scale()
 }
 
 fn known_radius(radius: f32) -> Result<f32, String> {
@@ -720,5 +758,22 @@ mod tests {
         assert_eq!(file.dim, 0.92);
         assert_eq!(file.spread, 560.0);
         assert!(file.circle);
+        assert_eq!(file.toolbar_scale, 1.0);
+    }
+
+    #[test]
+    fn toolbar_scale_missing_stays_one_and_a_bad_value_falls_back() {
+        let mut missing: PresentFile = serde_json::from_str(r#"{"cursor":"ring"}"#).unwrap();
+        missing.normalize();
+        assert_eq!(missing.toolbar_scale, 1.0);
+        assert_eq!(missing.cursor, "ring");
+
+        let mut bad: PresentFile = serde_json::from_str(r#"{"toolbarScale":4}"#).unwrap();
+        bad.normalize();
+        assert_eq!(bad.toolbar_scale, 1.0);
+
+        let mut kept: PresentFile = serde_json::from_str(r#"{"toolbarScale":1.25}"#).unwrap();
+        kept.normalize();
+        assert_eq!(kept.toolbar_scale, 1.25);
     }
 }

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::ScanMethod;
+use super::exclude::{Exclude, child_path};
 
 pub const NONE: u32 = u32::MAX;
 
@@ -85,7 +86,8 @@ impl TreeBuilder {
         }
     }
 
-    pub fn finish(self, drive: &str, method: ScanMethod) -> ScanIndex {
+    /// Builds the index. Anything `exclude` matches is left out with everything under it.
+    pub fn finish(self, drive: &str, method: ScanMethod, exclude: &Exclude) -> ScanIndex {
         let Self { names, mut nodes } = self;
         let count = nodes.len();
 
@@ -115,16 +117,43 @@ impl TreeBuilder {
             nodes[0].flags |= REACHABLE;
             order.push(0u32);
         }
+        // With exclude rules, each folder's path under the drive is kept only
+        // until its own children have been checked.
+        let filter = !exclude.is_empty();
+        let mut relative: HashMap<u32, String> = HashMap::new();
+        if filter {
+            relative.insert(0, String::new());
+        }
+        let mut excluded = 0u32;
         let mut cursor = 0;
         while cursor < order.len() {
             let id = order[cursor] as usize;
             cursor += 1;
+            let parent_path = if filter {
+                relative.remove(&(id as u32))
+            } else {
+                None
+            };
             for &child in &child_ids[child_start[id] as usize..child_start[id + 1] as usize] {
                 let node = &mut nodes[child as usize];
-                if node.flags & REACHABLE == 0 {
-                    node.flags |= REACHABLE;
-                    order.push(child);
+                if node.flags & REACHABLE != 0 {
+                    continue;
                 }
+                if let Some(parent_path) = &parent_path {
+                    let start = node.name_start as usize;
+                    let path =
+                        child_path(parent_path, &names[start..start + node.name_len as usize]);
+                    let is_dir = node.flags & DIR != 0;
+                    if exclude.excludes(&path, is_dir) {
+                        excluded += 1;
+                        continue;
+                    }
+                    if is_dir {
+                        relative.insert(child, path);
+                    }
+                }
+                node.flags |= REACHABLE;
+                order.push(child);
             }
         }
         for &id in order.iter().rev().take(order.len().saturating_sub(1)) {
@@ -143,6 +172,8 @@ impl TreeBuilder {
             scanned_at: 0,
             unreadable: 0,
             note: String::new(),
+            excluded,
+            exclude_rules: String::new(),
             names,
             nodes,
             child_start,
@@ -245,6 +276,10 @@ pub struct ScanIndex {
     pub scanned_at: u64,
     pub unreadable: u32,
     pub note: String,
+    /// Files and folders left out by exclude rules. A folder counts once.
+    pub excluded: u32,
+    /// The rules these results follow.
+    pub exclude_rules: String,
     names: String,
     nodes: Vec<Node>,
     child_start: Vec<u32>,
@@ -368,7 +403,8 @@ impl ScanIndex {
             .ok_or_else(|| format!("{path} is not in the last scan. Scan again to see it."))?;
         let mut children: Vec<u32> = self.children(id).collect();
         children.sort_by(|left, right| {
-            let (left_node, right_node) = (&self.nodes[*left as usize], &self.nodes[*right as usize]);
+            let (left_node, right_node) =
+                (&self.nodes[*left as usize], &self.nodes[*right as usize]);
             right_node.size.cmp(&left_node.size)
         });
         let limit = limit.max(1);
@@ -377,7 +413,10 @@ impl ScanIndex {
             node: self.view(id),
             children: children.into_iter().map(|child| self.view(child)).collect(),
             hidden: hidden.len() as u32,
-            hidden_size: hidden.iter().map(|child| self.nodes[*child as usize].size).sum(),
+            hidden_size: hidden
+                .iter()
+                .map(|child| self.nodes[*child as usize].size)
+                .sum(),
         })
     }
 
@@ -417,7 +456,12 @@ impl ScanIndex {
         ids.into_iter().map(|id| self.file_entry(id)).collect()
     }
 
-    pub fn largest_files(&self, limit: usize, min_size: u64, category: Option<&str>) -> Vec<FileEntry> {
+    pub fn largest_files(
+        &self,
+        limit: usize,
+        min_size: u64,
+        category: Option<&str>,
+    ) -> Vec<FileEntry> {
         let ids = self
             .files()
             .filter(|id| self.nodes[*id as usize].size >= min_size)
@@ -445,14 +489,22 @@ impl ScanIndex {
             let name = self.name(ancestor);
             ancestor != 0
                 && self.nodes[ancestor as usize].parent == 0
-                && ["windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information"]
-                    .iter()
-                    .any(|skip| name.eq_ignore_ascii_case(skip))
+                && [
+                    "windows",
+                    "program files",
+                    "program files (x86)",
+                    "programdata",
+                    "$recycle.bin",
+                    "system volume information",
+                ]
+                .iter()
+                .any(|skip| name.eq_ignore_ascii_case(skip))
         })
     }
 
     pub fn extensions(&self) -> Vec<ExtensionGroup> {
-        let mut groups: HashMap<&'static str, (u64, u32, HashMap<String, (u64, u32)>)> = HashMap::new();
+        let mut groups: HashMap<&'static str, (u64, u32, HashMap<String, (u64, u32)>)> =
+            HashMap::new();
         for id in self.files() {
             let name = self.name(id);
             let size = self.nodes[id as usize].size;
@@ -468,7 +520,11 @@ impl ScanIndex {
             .map(|(category, (size, files, extensions))| {
                 let mut top: Vec<ExtensionStat> = extensions
                     .into_iter()
-                    .map(|(extension, (size, files))| ExtensionStat { extension, size, files })
+                    .map(|(extension, (size, files))| ExtensionStat {
+                        extension,
+                        size,
+                        files,
+                    })
                     .collect();
                 top.sort_by(|left, right| right.size.cmp(&left.size));
                 top.truncate(8);
@@ -505,14 +561,19 @@ impl ScanIndex {
             "build" if sibling("build.gradle") || sibling("build.gradle.kts") => {
                 Some(("gradle-build", "Gradle build output"))
             }
-            "build" | "dist" | "out" if sibling("package.json") => Some(("js-build", "JavaScript build output")),
-            ".next" | ".nuxt" | ".turbo" | ".parcel-cache" | ".svelte-kit" | ".angular" | ".expo"
+            "build" | "dist" | "out" if sibling("package.json") => {
+                Some(("js-build", "JavaScript build output"))
+            }
+            ".next" | ".nuxt" | ".turbo" | ".parcel-cache" | ".svelte-kit" | ".angular"
+            | ".expo"
                 if sibling("package.json") =>
             {
                 Some(("js-cache", "Framework cache"))
             }
             "__pycache__" => Some(("python-cache", "Python bytecode cache")),
-            ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" => Some(("python-cache", "Python tool cache")),
+            ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" => {
+                Some(("python-cache", "Python tool cache"))
+            }
             ".venv" | "venv" | "env" if self.has_child(id, "pyvenv.cfg") => {
                 Some(("python-venv", "Python virtual environment"))
             }
@@ -595,6 +656,36 @@ impl ScanIndex {
         if id == 0 {
             return None;
         }
+        Some(self.remove_node(id))
+    }
+
+    /// Takes out what new exclude rules match, and returns those paths.
+    pub fn apply_exclude(&mut self, exclude: &Exclude) -> Vec<String> {
+        if exclude.is_empty() {
+            return Vec::new();
+        }
+        let mut matched = Vec::new();
+        let mut stack = vec![(0u32, String::new())];
+        while let Some((id, relative)) = stack.pop() {
+            for child in self.children(id) {
+                let path = child_path(&relative, self.name(child));
+                let is_dir = self.is_dir(child);
+                if exclude.excludes(&path, is_dir) {
+                    matched.push(child);
+                } else if is_dir {
+                    stack.push((child, path));
+                }
+            }
+        }
+        let paths = matched.iter().map(|id| self.path(*id)).collect();
+        for id in &matched {
+            self.remove_node(*id);
+        }
+        self.excluded += matched.len() as u32;
+        paths
+    }
+
+    fn remove_node(&mut self, id: u32) -> u64 {
         let node = self.nodes[id as usize];
         let mut current = node.parent;
         while current != NONE {
@@ -611,12 +702,13 @@ impl ScanIndex {
             let end = self.child_start[each as usize + 1] as usize;
             stack.extend_from_slice(&self.child_ids[start..end]);
         }
-        Some(node.size)
+        node.size
     }
 }
 
 pub fn same_name(left: &str, right: &str) -> bool {
-    left.eq_ignore_ascii_case(right) || (!left.is_ascii() && left.to_lowercase() == right.to_lowercase())
+    left.eq_ignore_ascii_case(right)
+        || (!left.is_ascii() && left.to_lowercase() == right.to_lowercase())
 }
 
 pub fn extension(name: &str) -> String {
@@ -648,26 +740,38 @@ pub fn category_label(category: &str) -> &'static str {
 
 pub fn category_of(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
-    if matches!(lower.as_str(), "pagefile.sys" | "hiberfil.sys" | "swapfile.sys") {
+    if matches!(
+        lower.as_str(),
+        "pagefile.sys" | "hiberfil.sys" | "swapfile.sys"
+    ) {
         return "system";
     }
     match extension(name).as_str() {
-        "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "m4v" | "flv" | "mpg" | "mpeg" | "m2ts" | "mts"
-        | "3gp" | "vob" => "video",
-        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "heic" | "heif" | "tif" | "tiff" | "raw" | "cr2"
-        | "cr3" | "nef" | "arw" | "dng" | "psd" | "svg" | "ico" | "avif" => "images",
+        "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "m4v" | "flv" | "mpg" | "mpeg"
+        | "m2ts" | "mts" | "3gp" | "vob" => "video",
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "heic" | "heif" | "tif" | "tiff"
+        | "raw" | "cr2" | "cr3" | "nef" | "arw" | "dng" | "psd" | "svg" | "ico" | "avif" => {
+            "images"
+        }
         "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "wma" | "opus" | "aiff" | "mid" => "audio",
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "xlsm" | "ppt" | "pptx" | "txt" | "rtf" | "odt" | "ods"
-        | "odp" | "md" | "csv" | "epub" | "one" | "pst" | "ost" => "documents",
-        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "cab" | "lz4" => "archives",
-        "iso" | "img" | "vhd" | "vhdx" | "vmdk" | "vdi" | "qcow2" | "msi" | "msix" | "msixbundle" | "appx"
-        | "appxbundle" | "dmg" | "wim" | "esd" | "msp" => "installers",
-        "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "rs" | "py" | "pyc" | "c" | "cc" | "cpp" | "h" | "hpp"
-        | "cs" | "java" | "class" | "jar" | "go" | "json" | "map" | "rlib" | "rmeta" | "pdb" | "obj" | "o"
-        | "lib" | "a" | "node" | "wasm" | "d" | "ilk" | "ipch" | "pch" | "idb" => "code",
-        "exe" | "dll" | "sys" | "mui" | "ocx" | "so" | "dylib" | "efi" | "drv" | "winmd" => "programs",
-        "db" | "sqlite" | "sqlite3" | "ldb" | "log" | "etl" | "dat" | "bin" | "pak" | "cache" | "tmp"
-        | "dmp" | "edb" | "evtx" | "blf" | "regtrans-ms" | "jrs" | "chk" | "vhdpmem" => "system",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "xlsm" | "ppt" | "pptx" | "txt" | "rtf"
+        | "odt" | "ods" | "odp" | "md" | "csv" | "epub" | "one" | "pst" | "ost" => "documents",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "cab" | "lz4" => {
+            "archives"
+        }
+        "iso" | "img" | "vhd" | "vhdx" | "vmdk" | "vdi" | "qcow2" | "msi" | "msix"
+        | "msixbundle" | "appx" | "appxbundle" | "dmg" | "wim" | "esd" | "msp" => "installers",
+        "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "rs" | "py" | "pyc" | "c" | "cc" | "cpp"
+        | "h" | "hpp" | "cs" | "java" | "class" | "jar" | "go" | "json" | "map" | "rlib"
+        | "rmeta" | "pdb" | "obj" | "o" | "lib" | "a" | "node" | "wasm" | "d" | "ilk" | "ipch"
+        | "pch" | "idb" => "code",
+        "exe" | "dll" | "sys" | "mui" | "ocx" | "so" | "dylib" | "efi" | "drv" | "winmd" => {
+            "programs"
+        }
+        "db" | "sqlite" | "sqlite3" | "ldb" | "log" | "etl" | "dat" | "bin" | "pak" | "cache"
+        | "tmp" | "dmp" | "edb" | "evtx" | "blf" | "regtrans-ms" | "jrs" | "chk" | "vhdpmem" => {
+            "system"
+        }
         _ => "other",
     }
 }
@@ -699,6 +803,10 @@ mod tests {
     }
 
     fn sample() -> ScanIndex {
+        sample_excluding(&Exclude::none())
+    }
+
+    fn sample_excluding(exclude: &Exclude) -> ScanIndex {
         let mut builder = TreeBuilder::with_root("C:");
         let users = builder.push(0, dir("Users"));
         let app = builder.push(users, dir("app"));
@@ -716,7 +824,34 @@ mod tests {
         let not_rust = builder.push(lonely, dir("target"));
         builder.push(not_rust, file("plan.txt", 500));
         builder.push(0, file("pagefile.sys", 100_000));
-        builder.finish("C:", ScanMethod::Walk)
+        builder.finish("C:", ScanMethod::Walk, exclude)
+    }
+
+    fn rules(text: &str) -> Exclude {
+        Exclude::parse(text, "C:").0
+    }
+
+    #[test]
+    fn exclude_rules_leave_matches_out_of_the_totals() {
+        let index = sample_excluding(&rules("node_modules/\n*.sys\nC:\\Users\\notes\\\n"));
+        assert_eq!(index.total_size(), 10 + 9000);
+        assert_eq!(index.total_files(), 3);
+        assert_eq!(index.excluded, 3);
+        assert_eq!(index.find(r"C:\Users\app\node_modules"), None);
+        assert_eq!(index.find(r"C:\Users\notes"), None);
+        assert!(index.find(r"C:\Users\crate\target").is_some());
+    }
+
+    #[test]
+    fn new_rules_trim_a_scan_already_in_memory() {
+        let mut index = sample();
+        let removed = index.apply_exclude(&rules("*.exe\nleft-pad/\n"));
+        assert_eq!(removed.len(), 2);
+        assert!(removed.contains(&r"C:\Users\crate\target\app.exe".to_string()));
+        assert!(removed.contains(&r"C:\Users\app\node_modules\left-pad".to_string()));
+        assert_eq!(index.size_of(r"C:\Users"), Some(10 + 500));
+        assert_eq!(index.excluded, 2);
+        assert!(index.apply_exclude(&Exclude::none()).is_empty());
     }
 
     #[test]
@@ -726,7 +861,10 @@ mod tests {
         assert_eq!(index.total_files(), 7);
         assert_eq!(index.size_of(r"C:\Users\app"), Some(6010));
         assert_eq!(index.size_of(r"c:\users\APP\node_modules\"), Some(6000));
-        assert_eq!(index.path(index.find(r"C:\Users\crate\target").unwrap()), r"C:\Users\crate\target");
+        assert_eq!(
+            index.path(index.find(r"C:\Users\crate\target").unwrap()),
+            r"C:\Users\crate\target"
+        );
         assert_eq!(index.path(0), r"C:\");
     }
 
@@ -744,7 +882,10 @@ mod tests {
         let index = sample();
         let junk = index.dev_junk(0);
         let paths: Vec<&str> = junk.iter().map(|item| item.path.as_str()).collect();
-        assert_eq!(paths, vec![r"C:\Users\crate\target", r"C:\Users\app\node_modules"]);
+        assert_eq!(
+            paths,
+            vec![r"C:\Users\crate\target", r"C:\Users\app\node_modules"]
+        );
         assert_eq!(junk[1].project, "app");
     }
 
@@ -755,7 +896,12 @@ mod tests {
         assert_eq!(index.size_of(r"C:\Users\app"), Some(10));
         assert_eq!(index.find(r"C:\Users\app\node_modules"), None);
         assert_eq!(index.total_files(), 5);
-        assert!(index.largest_files(10, 0, None).iter().all(|file| file.name != "index.js"));
+        assert!(
+            index
+                .largest_files(10, 0, None)
+                .iter()
+                .all(|file| file.name != "index.js")
+        );
     }
 
     #[test]

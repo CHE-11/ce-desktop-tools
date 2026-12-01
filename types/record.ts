@@ -24,6 +24,8 @@ export type RecordSettings = {
   cursor: RecordCursor;
   /** What the hotkey records. */
   source: RecordSource;
+  /** Floating toolbar scale. 1 is the normal size of the bar and its icons. */
+  toolbarScale: number;
 };
 
 export type RecordState = {

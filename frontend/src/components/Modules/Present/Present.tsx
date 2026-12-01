@@ -5,6 +5,7 @@ import { cn } from "../../../lib/cn";
 import { messageOf } from "../../../lib/message";
 import { onPresentChanged, presentSave, presentSettings, presentState, togglePresent } from "../../../lib/present-client";
 import { minimizeMainWindow } from "../../../lib/record-client";
+import { TOOLBAR_SCALE_MAX, TOOLBAR_SCALE_MIN } from "../../../lib/toolbar-scale";
 import { useSettingsSection } from "../../../lib/use-settings-section";
 import { Button } from "../../Button";
 import { HotkeyField } from "../../HotkeyField";
@@ -175,10 +176,13 @@ export function Present() {
                 </div>
               </SettingRow>
               <SettingRow id="present-dim" title="Spotlight dim" description={`${Math.round(settings.dim * 100)}%`}>
+                <span id="present-dim-label" className="w-14 text-xs text-zinc-400">
+                  Opacity
+                </span>
                 <input
                   id="present-dim-input"
                   type="range"
-                  aria-label="Spotlight dim"
+                  aria-label="Opacity"
                   min={0}
                   max={92}
                   step={1}
@@ -204,16 +208,39 @@ export function Present() {
                 <Switch id="present-circle-switch" label="Circle around the pointer" checked={settings.circle} onChange={(circle) => update({ circle })} />
               </SettingRow>
               <SettingRow id="present-radius" title="Rectangle corners" description={`${Math.round(settings.radius)} px`}>
+                <span id="present-radius-label" className="w-14 text-xs text-zinc-400">
+                  Radius
+                </span>
                 <input
                   id="present-radius-input"
                   type="range"
-                  aria-label="Rectangle corners"
+                  aria-label="Radius"
                   min={0}
                   max={40}
                   step={1}
                   className={SETTING_RANGE}
                   value={Math.round(settings.radius)}
                   onChange={(event) => update({ radius: Number(event.target.value) }, 300)}
+                />
+              </SettingRow>
+            </SettingGroup>
+
+            <SettingGroup id="present-toolbar" title="Toolbar">
+              <SettingRow
+                id="present-toolbar-size"
+                title="Toolbar size"
+                description={`${Math.round(settings.toolbarScale * 100)}%. The floating toolbar and its icons.`}
+              >
+                <input
+                  id="present-toolbar-size-input"
+                  type="range"
+                  aria-label="Toolbar size"
+                  min={TOOLBAR_SCALE_MIN * 100}
+                  max={TOOLBAR_SCALE_MAX * 100}
+                  step={5}
+                  className={SETTING_RANGE}
+                  value={Math.round(settings.toolbarScale * 100)}
+                  onChange={(event) => update({ toolbarScale: Number(event.target.value) / 100 }, 300)}
                 />
               </SettingRow>
             </SettingGroup>

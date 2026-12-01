@@ -6,11 +6,12 @@ mod apps;
 pub mod commands;
 mod drives;
 mod dupes;
-mod junk;
+mod exclude;
+pub(crate) mod junk;
 mod mft;
-mod remove;
+pub(crate) mod remove;
 mod tree;
-mod walk;
+pub(crate) mod walk;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -20,6 +21,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use exclude::Exclude;
+pub use exclude::StorageFile;
 use tree::ScanIndex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -77,6 +80,10 @@ pub struct ScanSummary {
     pub size: u64,
     pub unreadable: u32,
     pub note: String,
+    /// Files and folders left out by exclude rules. A folder counts once.
+    pub excluded: u32,
+    /// The rules changed in a way only a new scan can show.
+    pub rules_outdated: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -116,6 +123,8 @@ struct Inner {
     indexes: RwLock<HashMap<String, ScanIndex>>,
     scan: Mutex<Option<Arc<ScanJob>>>,
     dupes: dupes::Dupes,
+    /// The exclude rules last loaded or saved.
+    rules: RwLock<String>,
 }
 
 #[derive(Clone, Default)]
@@ -124,7 +133,9 @@ pub struct Storage {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// `c`, `C:`, and `C:\` all become `C:`.
@@ -151,8 +162,78 @@ fn now_unix() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
+/// Marks a scan whose rules no longer match any rules text, so only a rescan clears it.
+const OUTDATED_RULES: &str = "\0outdated";
+
+fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Lines that do something: not blank and not a `#` note.
+fn rule_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+/// True when `next` can only leave out more than `previous`: the old rules are
+/// all still there in the same order, and every added rule excludes rather
+/// than brings something back. Then trimming a scan gives what a rescan would.
+fn only_tightens(previous: &str, next: &str) -> bool {
+    let mut old = rule_lines(previous).into_iter().peekable();
+    for line in rule_lines(next) {
+        if old.peek() == Some(&line) {
+            old.next();
+        } else if line.starts_with('!') {
+            return false;
+        }
+    }
+    old.peek().is_none()
+}
+
 impl Storage {
-    pub fn scan_start(&self, app: AppHandle, drive: &str) -> Result<ScanProgress, String> {
+    pub fn rules(&self) -> String {
+        read(&self.inner.rules).clone()
+    }
+
+    /// Takes in new exclude rules. Anything they match leaves the scans in memory now.
+    pub fn set_rules(&self, rules: &str) -> u32 {
+        *self
+            .inner
+            .rules
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = rules.to_string();
+        let mut removed = Vec::new();
+        {
+            let mut indexes = self
+                .inner
+                .indexes
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for index in indexes.values_mut() {
+                if index.exclude_rules == rules {
+                    continue;
+                }
+                let (exclude, _) = Exclude::parse(rules, &index.drive);
+                removed.extend(index.apply_exclude(&exclude));
+                index.exclude_rules = if only_tightens(&index.exclude_rules, rules) {
+                    rules.to_string()
+                } else {
+                    OUTDATED_RULES.to_string()
+                };
+            }
+        }
+        self.inner.dupes.forget(&removed);
+        removed.len() as u32
+    }
+
+    pub fn scan_start(
+        &self,
+        app: AppHandle,
+        drive: &str,
+        rules: String,
+    ) -> Result<ScanProgress, String> {
         let drive = normalize_drive(drive)?;
         let fast = is_admin() && drives::file_system(&drive).eq_ignore_ascii_case("NTFS");
         let job = {
@@ -164,7 +245,11 @@ impl Storage {
             }
             let job = Arc::new(ScanJob {
                 drive: drive.clone(),
-                method: Mutex::new(if fast { ScanMethod::Mft } else { ScanMethod::Walk }),
+                method: Mutex::new(if fast {
+                    ScanMethod::Mft
+                } else {
+                    ScanMethod::Walk
+                }),
                 progress: Progress::default(),
                 started: Instant::now(),
                 finished: AtomicBool::new(false),
@@ -173,13 +258,18 @@ impl Storage {
             *slot = Some(Arc::clone(&job));
             job
         };
+        *self
+            .inner
+            .rules
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = rules.clone();
 
         let inner = Arc::clone(&self.inner);
         let worker = Arc::clone(&job);
         let worker_app = app.clone();
         std::thread::Builder::new()
             .name("storage-scan".into())
-            .spawn(move || run_scan(&inner, &worker, fast, &worker_app))
+            .spawn(move || run_scan(&inner, &worker, fast, &rules, &worker_app))
             .map_err(|error| format!("Couldn't start the scan: {error}"))?;
 
         let ticker = Arc::clone(&job);
@@ -202,7 +292,12 @@ impl Storage {
 
     pub fn scan_status(&self) -> ScanStatus {
         let progress = lock(&self.inner.scan).as_ref().map(|job| job.view());
-        let indexes = self.inner.indexes.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let rules = self.rules();
+        let indexes = self
+            .inner
+            .indexes
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut scans: Vec<ScanSummary> = indexes
             .values()
             .map(|index| ScanSummary {
@@ -214,6 +309,8 @@ impl Storage {
                 size: index.total_size(),
                 unreadable: index.unreadable,
                 note: index.note.clone(),
+                excluded: index.excluded,
+                rules_outdated: index.exclude_rules != rules,
             })
             .collect();
         scans.sort_by(|left, right| left.drive.cmp(&right.drive));
@@ -224,9 +321,17 @@ impl Storage {
         }
     }
 
-    pub fn with_index<T>(&self, drive: &str, read: impl FnOnce(&ScanIndex) -> T) -> Result<T, String> {
+    pub fn with_index<T>(
+        &self,
+        drive: &str,
+        read: impl FnOnce(&ScanIndex) -> T,
+    ) -> Result<T, String> {
         let drive = normalize_drive(drive)?;
-        let indexes = self.inner.indexes.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let indexes = self
+            .inner
+            .indexes
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let index = indexes
             .get(&drive)
             .ok_or_else(|| format!("Scan {drive} first."))?;
@@ -239,7 +344,11 @@ impl Storage {
             return;
         }
         {
-            let mut indexes = self.inner.indexes.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut indexes = self
+                .inner
+                .indexes
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             for path in paths {
                 if let Some(index) = drive_of(path).and_then(|drive| indexes.get_mut(&drive)) {
                     index.mark_removed(path);
@@ -251,7 +360,11 @@ impl Storage {
 
     pub fn measured_size(&self, path: &str) -> Option<u64> {
         let drive = drive_of(path)?;
-        let indexes = self.inner.indexes.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let indexes = self
+            .inner
+            .indexes
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         indexes.get(&drive)?.size_of(path)
     }
 
@@ -260,31 +373,48 @@ impl Storage {
     }
 }
 
-fn run_scan(inner: &Inner, job: &ScanJob, fast: bool, app: &AppHandle) {
+fn run_scan(inner: &Inner, job: &ScanJob, fast: bool, rules: &str, app: &AppHandle) {
     let mut note = String::new();
+    let (exclude, _) = Exclude::parse(rules, &job.drive);
     let result = (|| {
         if fast {
             match mft::scan(&job.drive, &job.progress) {
-                Ok(builder) => return Ok((builder, 0, ScanMethod::Mft)),
+                Ok(builder) => return Ok((builder, 0, 0, ScanMethod::Mft)),
                 Err(error) if job.progress.cancelled() => return Err(error),
                 Err(error) => {
-                    note = format!("The fast scan did not work ({error}), so this used a folder walk.");
+                    note = format!(
+                        "The fast scan did not work ({error}), so this used a folder walk."
+                    );
                     job.progress.reset_counts();
                     *lock(&job.method) = ScanMethod::Walk;
                 }
             }
         }
-        let (builder, unreadable) = walk::scan(&job.drive, &job.progress)?;
-        Ok::<_, String>((builder, unreadable, ScanMethod::Walk))
+        let walked = walk::scan(&job.drive, &job.progress, &exclude)?;
+        Ok::<_, String>((
+            walked.builder,
+            walked.unreadable,
+            walked.excluded,
+            ScanMethod::Walk,
+        ))
     })();
 
     match result {
-        Ok((builder, unreadable, method)) => {
+        Ok((builder, unreadable, skipped, method)) => {
             *lock(&job.progress.current) = "Adding up folder sizes".into();
-            let mut index = builder.finish(&job.drive, method);
+            // The walk already skipped what the rules match. The Master File Table lists everything.
+            let none = Exclude::none();
+            let late = if method == ScanMethod::Mft {
+                &exclude
+            } else {
+                &none
+            };
+            let mut index = builder.finish(&job.drive, method, late);
             index.duration_ms = job.started.elapsed().as_millis() as u64;
             index.scanned_at = now_unix();
             index.unreadable = unreadable;
+            index.excluded += skipped;
+            index.exclude_rules = rules.to_string();
             index.note = note;
             inner
                 .indexes
@@ -323,7 +453,8 @@ pub fn relaunch_as_admin(app: &AppHandle) -> Result<(), String> {
     if cfg!(debug_assertions) {
         return Err("A dev build can't restart itself. Start the Run Dev task from an administrator terminal.".into());
     }
-    let exe = std::env::current_exe().map_err(|error| format!("Couldn't find this app: {error}"))?;
+    let exe =
+        std::env::current_exe().map_err(|error| format!("Couldn't find this app: {error}"))?;
     let exe = exe.to_string_lossy().replace('\'', "''");
     let params = wide(&format!(
         "-NoProfile -WindowStyle Hidden -Command \"Start-Sleep -Seconds 2; Start-Process -FilePath '{exe}'\""
@@ -361,7 +492,10 @@ pub(crate) fn wide(text: &str) -> Vec<u16> {
 }
 
 pub(crate) fn from_wide(units: &[u16]) -> String {
-    let end = units.iter().position(|unit| *unit == 0).unwrap_or(units.len());
+    let end = units
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(units.len());
     String::from_utf16_lossy(&units[..end])
 }
 
@@ -375,7 +509,20 @@ pub(crate) fn filetime_unix(time: windows::Win32::Foundation::FILETIME) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{drive_of, normalize_drive};
+    use super::{drive_of, normalize_drive, only_tightens};
+
+    #[test]
+    fn only_added_exclusions_count_as_tightening() {
+        assert!(only_tightens("", "*.iso"));
+        assert!(only_tightens(
+            "*.iso\n!keep.iso",
+            "# note\nnode_modules/\n*.iso\n!keep.iso\n*.tmp"
+        ));
+        assert!(!only_tightens("*.iso", ""));
+        assert!(!only_tightens("*.iso", "*.iso\n!keep.iso"));
+        assert!(!only_tightens("!keep.iso\n*.iso", "*.iso\n!keep.iso"));
+        assert!(!only_tightens("\0outdated", "*.iso"));
+    }
 
     #[test]
     fn drives_are_named_one_way() {

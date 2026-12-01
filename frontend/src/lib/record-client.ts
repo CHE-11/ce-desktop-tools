@@ -164,6 +164,10 @@ export async function restoreMainWindow() {
   await main.setFocus().catch(() => undefined);
 }
 
+export function onRecordSettings(handler: (settings: RecordSettings) => void) {
+  return listen<RecordSettings>("record-settings", (event) => handler(event.payload));
+}
+
 export function onRecordStatus(handler: (status: RecordStatus) => void) {
   return listen<RecordStatus>("screen-recording", (event) => handler(event.payload));
 }

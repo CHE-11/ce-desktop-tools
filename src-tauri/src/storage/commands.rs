@@ -1,16 +1,21 @@
 //! Tauri commands for Storage Optimizer. Anything that reads the disk runs on a blocking thread.
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use super::StorageFile;
 use super::apps::InstalledApp;
 use super::drives::DriveInfo;
 use super::dupes::{DupesProgress, DupesStatus};
+use super::exclude::{Exclude, RuleProblem, normalize_rules};
 use super::junk::JunkItem;
 use super::remove::{Guard, RemoveResult};
 use super::tree::{DevJunkItem, ExtensionGroup, FileEntry, FolderListing};
 use super::{ScanProgress, ScanStatus, Storage};
 
-async fn blocking<T: Send + 'static>(task: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+async fn blocking<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|error| error.to_string())?
@@ -23,9 +28,13 @@ fn guard(app: &AppHandle) -> Guard {
             sealed.push(folder);
         }
     }
-    for dir in [app.path().app_data_dir(), app.path().app_config_dir(), app.path().app_local_data_dir()]
-        .into_iter()
-        .flatten()
+    for dir in [
+        app.path().app_data_dir(),
+        app.path().app_config_dir(),
+        app.path().app_local_data_dir(),
+    ]
+    .into_iter()
+    .flatten()
     {
         sealed.push(dir.to_string_lossy().into_owned());
     }
@@ -55,8 +64,62 @@ pub fn storage_relaunch_admin(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn storage_scan_start(app: AppHandle, storage: State<'_, Storage>, drive: String) -> Result<ScanProgress, String> {
-    storage.scan_start(app, &drive)
+pub fn storage_scan_start(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    drive: String,
+) -> Result<ScanProgress, String> {
+    let rules = crate::app_settings::load_storage(&app)
+        .map(|file| file.exclude)
+        .unwrap_or_else(|_| storage.rules());
+    storage.scan_start(app, &drive, rules)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageSaved {
+    settings: StorageFile,
+    problems: Vec<RuleProblem>,
+    /// Files and folders the new rules took out of the scans already done.
+    removed: u32,
+}
+
+#[tauri::command]
+pub async fn storage_settings(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+) -> Result<StorageFile, String> {
+    let storage = storage.inner().clone();
+    blocking(move || {
+        let file = crate::app_settings::load_storage(&app)?;
+        storage.set_rules(&file.exclude);
+        Ok(file)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn storage_save_settings(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    settings: StorageFile,
+) -> Result<StorageSaved, String> {
+    let storage = storage.inner().clone();
+    blocking(move || {
+        let saved = crate::app_settings::save_storage(&app, settings)?;
+        let removed = storage.set_rules(&saved.exclude);
+        Ok(StorageSaved {
+            problems: Exclude::check(&saved.exclude),
+            settings: saved,
+            removed,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn storage_check_rules(rules: String) -> Vec<RuleProblem> {
+    Exclude::check(&normalize_rules(&rules))
 }
 
 #[tauri::command]
@@ -77,7 +140,12 @@ pub async fn storage_children(
     limit: Option<u32>,
 ) -> Result<FolderListing, String> {
     let storage = storage.inner().clone();
-    blocking(move || storage.with_index(&drive, |index| index.listing(&path, limit.unwrap_or(300) as usize))?).await
+    blocking(move || {
+        storage.with_index(&drive, |index| {
+            index.listing(&path, limit.unwrap_or(300) as usize)
+        })?
+    })
+    .await
 }
 
 #[tauri::command]
@@ -113,20 +181,30 @@ pub async fn storage_old_files(
     let cutoff = now_unix().saturating_sub(days.saturating_mul(86_400));
     blocking(move || {
         storage.with_index(&drive, |index| {
-            index.old_files(cutoff, min_size.unwrap_or(0), limit.unwrap_or(1000) as usize)
+            index.old_files(
+                cutoff,
+                min_size.unwrap_or(0),
+                limit.unwrap_or(1000) as usize,
+            )
         })
     })
     .await
 }
 
 #[tauri::command]
-pub async fn storage_extensions(storage: State<'_, Storage>, drive: String) -> Result<Vec<ExtensionGroup>, String> {
+pub async fn storage_extensions(
+    storage: State<'_, Storage>,
+    drive: String,
+) -> Result<Vec<ExtensionGroup>, String> {
     let storage = storage.inner().clone();
     blocking(move || storage.with_index(&drive, |index| index.extensions())).await
 }
 
 #[tauri::command]
-pub async fn storage_dev_junk(storage: State<'_, Storage>, drive: String) -> Result<Vec<DevJunkItem>, String> {
+pub async fn storage_dev_junk(
+    storage: State<'_, Storage>,
+    drive: String,
+) -> Result<Vec<DevJunkItem>, String> {
     let storage = storage.inner().clone();
     blocking(move || storage.with_index(&drive, |index| index.dev_junk(100 * 1024))).await
 }
@@ -188,7 +266,8 @@ pub async fn storage_dupes_start(
     let storage = storage.inner().clone();
     blocking(move || {
         let drive = super::normalize_drive(&drive)?;
-        let candidates = storage.with_index(&drive, |index| index.duplicate_candidates(min_size.max(1)))?;
+        let candidates =
+            storage.with_index(&drive, |index| index.duplicate_candidates(min_size.max(1)))?;
         storage.dupes().start(app, drive, min_size, candidates)
     })
     .await

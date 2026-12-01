@@ -48,9 +48,18 @@ pub fn format_date(raw: &str) -> String {
 }
 
 /// Turns one key into a listed app, or leaves out updates, hidden parts, and entries with no uninstaller.
-pub fn entry(raw: &RawApp, hive: &str, per_machine: bool, measured: Option<u64>) -> Option<InstalledApp> {
+pub fn entry(
+    raw: &RawApp,
+    hive: &str,
+    per_machine: bool,
+    measured: Option<u64>,
+) -> Option<InstalledApp> {
     let name = raw.name.trim();
-    if name.is_empty() || raw.system_component || !raw.parent_key.trim().is_empty() || raw.uninstall.trim().is_empty() {
+    if name.is_empty()
+        || raw.system_component
+        || !raw.parent_key.trim().is_empty()
+        || raw.uninstall.trim().is_empty()
+    {
         return None;
     }
     if ["update", "hotfix", "security update", "service pack"]
@@ -59,7 +68,12 @@ pub fn entry(raw: &RawApp, hive: &str, per_machine: bool, measured: Option<u64>)
     {
         return None;
     }
-    let location = raw.install_location.trim().trim_matches('"').trim_end_matches('\\').to_string();
+    let location = raw
+        .install_location
+        .trim()
+        .trim_matches('"')
+        .trim_end_matches('\\')
+        .to_string();
     let (size, size_source) = match (measured, raw.estimated_kb) {
         (Some(size), _) if size > 0 => (size, "measured"),
         (_, kb) if kb > 0 => (u64::from(kb) * 1024, "estimated"),
@@ -89,7 +103,10 @@ pub fn split_command(command: &str) -> (String, String) {
     let lower = command.to_ascii_lowercase();
     if let Some(at) = lower.find(".exe") {
         let end = at + 4;
-        return (command[..end].to_string(), command[end..].trim().to_string());
+        return (
+            command[..end].to_string(),
+            command[end..].trim().to_string(),
+        );
     }
     match command.split_once(' ') {
         Some((program, args)) => (program.to_string(), args.trim().to_string()),
@@ -99,13 +116,15 @@ pub fn split_command(command: &str) -> (String, String) {
 
 /// `MsiExec /I{...}` opens the installer's change screen. `/X` uninstalls.
 pub fn uninstall_args(program: &str, args: &str) -> String {
-    let is_msi = program
-        .rsplit(['\\', '/'])
-        .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case("msiexec.exe") || name.eq_ignore_ascii_case("msiexec"));
+    let is_msi = program.rsplit(['\\', '/']).next().is_some_and(|name| {
+        name.eq_ignore_ascii_case("msiexec.exe") || name.eq_ignore_ascii_case("msiexec")
+    });
     if is_msi {
         let trimmed = args.trim_start();
-        if let Some(rest) = trimmed.strip_prefix("/I").or_else(|| trimmed.strip_prefix("/i")) {
+        if let Some(rest) = trimmed
+            .strip_prefix("/I")
+            .or_else(|| trimmed.strip_prefix("/i"))
+        {
             return format!("/X{rest}");
         }
     }
@@ -120,7 +139,17 @@ pub fn is_own_folder(location: &str) -> bool {
         .split('\\')
         .filter(|part| !part.is_empty())
         .collect();
-    let shared = ["program files", "program files (x86)", "programdata", "users", "windows", "appdata", "local", "roaming", "programs"];
+    let shared = [
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "users",
+        "windows",
+        "appdata",
+        "local",
+        "roaming",
+        "programs",
+    ];
     parts.len() >= 2
         && parts[0].len() == 2
         && !shared.contains(&parts[parts.len() - 1].to_ascii_lowercase().as_str())
@@ -131,8 +160,18 @@ fn hives() -> Vec<(&'static str, winreg::RegKey, u32, bool)> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
     vec![
-        ("hklm64", RegKey::predef(HKEY_LOCAL_MACHINE), KEY_WOW64_64KEY, true),
-        ("hklm32", RegKey::predef(HKEY_LOCAL_MACHINE), KEY_WOW64_32KEY, true),
+        (
+            "hklm64",
+            RegKey::predef(HKEY_LOCAL_MACHINE),
+            KEY_WOW64_64KEY,
+            true,
+        ),
+        (
+            "hklm32",
+            RegKey::predef(HKEY_LOCAL_MACHINE),
+            KEY_WOW64_32KEY,
+            true,
+        ),
         ("hkcu", RegKey::predef(HKEY_CURRENT_USER), 0, false),
     ]
 }
@@ -171,7 +210,11 @@ pub fn list(measured: impl Fn(&str) -> Option<u64>) -> Vec<InstalledApp> {
             };
             let raw = read_raw(&key, &name);
             let location = raw.install_location.trim().trim_matches('"').to_string();
-            let size = if is_own_folder(&location) { measured(&location) } else { None };
+            let size = if is_own_folder(&location) {
+                measured(&location)
+            } else {
+                None
+            };
             let Some(app) = entry(&raw, hive, per_machine, size) else {
                 continue;
             };
@@ -180,7 +223,12 @@ pub fn list(measured: impl Fn(&str) -> Option<u64>) -> Vec<InstalledApp> {
             }
         }
     }
-    apps.sort_by(|left, right| right.size.cmp(&left.size).then_with(|| left.name.cmp(&right.name)));
+    apps.sort_by(|left, right| {
+        right
+            .size
+            .cmp(&left.size)
+            .then_with(|| left.name.cmp(&right.name))
+    });
     apps
 }
 
@@ -269,16 +317,31 @@ mod tests {
         assert_eq!(app.install_date, "2024-01-15");
 
         let measured = entry(&raw("App"), "hkcu", false, Some(5000)).unwrap();
-        assert_eq!((measured.size, measured.size_source.as_str()), (5000, "measured"));
+        assert_eq!(
+            (measured.size, measured.size_source.as_str()),
+            (5000, "measured")
+        );
 
         assert!(entry(&raw(" "), "hkcu", false, None).is_none());
-        let hidden = RawApp { system_component: true, ..raw("Runtime") };
+        let hidden = RawApp {
+            system_component: true,
+            ..raw("Runtime")
+        };
         assert!(entry(&hidden, "hkcu", false, None).is_none());
-        let update = RawApp { release_type: "Security Update".into(), ..raw("KB123") };
+        let update = RawApp {
+            release_type: "Security Update".into(),
+            ..raw("KB123")
+        };
         assert!(entry(&update, "hkcu", false, None).is_none());
-        let child = RawApp { parent_key: "Office".into(), ..raw("Office part") };
+        let child = RawApp {
+            parent_key: "Office".into(),
+            ..raw("Office part")
+        };
         assert!(entry(&child, "hkcu", false, None).is_none());
-        let orphan = RawApp { uninstall: String::new(), ..raw("Gone") };
+        let orphan = RawApp {
+            uninstall: String::new(),
+            ..raw("Gone")
+        };
         assert!(entry(&orphan, "hkcu", false, None).is_none());
     }
 
@@ -286,17 +349,26 @@ mod tests {
     fn uninstall_commands_split_into_program_and_arguments() {
         assert_eq!(
             split_command(r#""C:\Program Files\App\unins000.exe" /SILENT"#),
-            (r"C:\Program Files\App\unins000.exe".into(), "/SILENT".into())
+            (
+                r"C:\Program Files\App\unins000.exe".into(),
+                "/SILENT".into()
+            )
         );
         assert_eq!(
             split_command(r"C:\Program Files\Tool\uninstall.exe --remove"),
-            (r"C:\Program Files\Tool\uninstall.exe".into(), "--remove".into())
+            (
+                r"C:\Program Files\Tool\uninstall.exe".into(),
+                "--remove".into()
+            )
         );
         assert_eq!(
             split_command("MsiExec.exe /I{1234-ABCD}"),
             ("MsiExec.exe".into(), "/I{1234-ABCD}".into())
         );
-        assert_eq!(uninstall_args("MsiExec.exe", "/I{1234-ABCD}"), "/X{1234-ABCD}");
+        assert_eq!(
+            uninstall_args("MsiExec.exe", "/I{1234-ABCD}"),
+            "/X{1234-ABCD}"
+        );
         assert_eq!(uninstall_args(r"C:\App\unins.exe", "/I"), "/I");
         assert_eq!(format_date("2024"), "");
         assert!(is_own_folder(r"C:\Program Files\App\"));

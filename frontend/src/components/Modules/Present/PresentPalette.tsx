@@ -34,6 +34,7 @@ import {
   setPresentWidth,
   undoPresentMark,
 } from "../../../lib/present-client";
+import { toolbarScaleOf } from "../../../lib/toolbar-scale";
 import { PRESENT_COLORS, PRESENT_CURSORS, PRESENT_TOOLS, PRESENT_WIDTHS } from "./present-model";
 
 const ICONS: Record<PresentTool, typeof Focus> = {
@@ -74,6 +75,7 @@ export const PRESENT_IDLE: PresentState = {
   zoom: null,
   zoomMonitor: null,
   monitors: 1,
+  toolbarScale: 0,
 };
 
 const WIDTH_LABEL = ["Thin stroke", "Medium stroke", "Thick stroke"];
@@ -111,10 +113,11 @@ export function PresentPalette() {
   const run = (pending: Promise<PresentState>) => {
     void pending.then(setState).catch(() => undefined);
   };
+  const toolbarScale = toolbarScaleOf(state.toolbarScale);
 
   return (
     <div id="present-controls" className="flex h-full items-center justify-center bg-transparent">
-      <div id="present-controls-bar" className="flex flex-col items-center gap-1">
+      <div id="present-controls-bar" className="flex flex-col items-center gap-1" style={{ zoom: toolbarScale }}>
         {state.tool === "spotlight" || state.tool === "cursor" ? (
           <div id="present-controls-cursors" className="flex items-center gap-0.5 rounded-full bg-zinc-950/95 px-1.5 py-1 text-zinc-100 shadow-lg ring-1 ring-white/10">
             {PRESENT_CURSORS.map((cursor) => {
@@ -164,7 +167,10 @@ export function PresentPalette() {
               </label>
             ) : null}
             {state.tool === "spotlight" ? (
-              <label id="present-controls-dim" className="flex items-center" title="Background dim">
+              <label id="present-controls-dim" className="flex items-center gap-1" title="Opacity of the shade around the spotlight">
+                <span id="present-controls-dim-label" className="text-[11px] leading-none text-zinc-300">
+                  Opacity
+                </span>
                 <input
                   id="present-controls-dim-input"
                   type="range"
@@ -172,7 +178,7 @@ export function PresentPalette() {
                   max={92}
                   step={1}
                   value={Math.round((state.dim || 0) * 100)}
-                  aria-label="Background dim"
+                  aria-label="Opacity"
                   className="h-1 w-16 cursor-pointer accent-zinc-100"
                   onChange={(event) => run(setPresentDim(Number(event.target.value) / 100))}
                 />
@@ -181,7 +187,10 @@ export function PresentPalette() {
           </div>
         ) : null}
         {state.tool === "highlight" ? (
-          <div id="present-controls-radius" className="flex items-center rounded-full bg-zinc-950/95 px-2 py-1 text-zinc-100 shadow-lg ring-1 ring-white/10" title="Corner radius">
+          <div id="present-controls-radius" className="flex items-center gap-1 rounded-full bg-zinc-950/95 px-2 py-1 text-zinc-100 shadow-lg ring-1 ring-white/10" title="Radius of rectangle corners">
+            <span id="present-controls-radius-label" className="text-[11px] leading-none text-zinc-300">
+              Radius
+            </span>
             <input
               id="present-controls-radius-input"
               type="range"
@@ -189,7 +198,7 @@ export function PresentPalette() {
               max={40}
               step={1}
               value={Math.round(state.radius || 0)}
-              aria-label="Corner radius"
+              aria-label="Radius"
               className="h-1 w-16 cursor-pointer accent-zinc-100"
               onChange={(event) => run(setPresentRadius(Number(event.target.value)))}
             />
