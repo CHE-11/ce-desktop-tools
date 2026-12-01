@@ -17,7 +17,6 @@ type ToolbarProps = {
   onSettings: () => void;
   onMaximize: () => void;
   onMinimize: () => void;
-  onClose: () => void;
   maximized: boolean;
 };
 
@@ -33,7 +32,7 @@ function onToolbarMouseDown(event: MouseEvent<HTMLElement>) {
   void getCurrentWindow().startDragging();
 }
 
-export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onMinimize, onClose, maximized }: ToolbarProps) {
+export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onMinimize, maximized }: ToolbarProps) {
   return (
     <header
       id="app-toolbar"
@@ -133,7 +132,7 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
           )}
         </Button>
 
-        <Button id="toolbar-close" variant="ghost" size="sm" title="Close" onClick={onClose}>
+        <Button id="toolbar-close" variant="ghost" size="sm" title="Close" onClick={onMinimize}>
           <X id="toolbar-close-icon" className="size-4" aria-hidden="true" />
         </Button>
       </div>

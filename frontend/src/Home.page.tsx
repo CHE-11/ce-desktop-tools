@@ -58,10 +58,6 @@ function keepUnlockedSnippets(current: ExpansionState, next: ExpansionState): Ex
   return { ...next, snippets: visible };
 }
 
-function closeMainWindow() {
-  return getCurrentWindow().close();
-}
-
 function minimizeMainWindow() {
   return getCurrentWindow().minimize();
 }
@@ -307,7 +303,6 @@ export function HomePage() {
         onSettings={() => setSettingsOpen(true)}
         onMinimize={() => void minimizeMainWindow()}
         onMaximize={() => void toggleMaximized()}
-        onClose={() => void closeMainWindow()}
         maximized={maximized}
       />
       {error ? (
