@@ -1,9 +1,9 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardShortcutApp, KeyboardShortcutsState } from "../../../../types/keyboard-shortcuts";
-import { keyboardShortcutsSave, keyboardShortcutsState } from "../../lib/keyboard-shortcuts-client";
-import { baseName, messageOf, pickedFolderPath } from "../../lib/message";
-import { Button } from "../Button";
+import type { KeyboardShortcutApp, KeyboardShortcutsState } from "../../../../../types/keyboard-shortcuts";
+import { keyboardShortcutsSave, keyboardShortcutsState } from "../../../lib/keyboard-shortcuts-client";
+import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
+import { Button } from "../../Button";
 
 const EMPTY: KeyboardShortcutsState = { settingsFolder: "", apps: [], error: null };
 

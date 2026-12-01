@@ -7,8 +7,8 @@ import type {
   FileAssociationStatus,
   FileAssociationsState,
   FileAssociationView,
-} from "../../../../types/file-associations";
-import { cn } from "../../lib/cn";
+} from "../../../../../types/file-associations";
+import { cn } from "../../../lib/cn";
 import {
   fileAssocApply,
   fileAssocList,
@@ -16,9 +16,9 @@ import {
   fileAssocOpenDefaultApps,
   fileAssocPreview,
   fileAssocRemove,
-} from "../../lib/file-associations-client";
-import { baseName, messageOf, pickedFolderPath } from "../../lib/message";
-import { Button } from "../Button";
+} from "../../../lib/file-associations-client";
+import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
+import { Button } from "../../Button";
 
 const EMPTY: FileAssociationsState = { settingsFolder: "", associations: [], error: null };
 

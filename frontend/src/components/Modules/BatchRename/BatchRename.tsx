@@ -1,11 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState } from "react";
-import type { RenameKind, RenameName, RenameRow } from "../../../../types/rename";
-import { applyRename, previewRename } from "../../lib/rename-client";
-import { cn } from "../../lib/cn";
-import { baseName, messageOf, pickedFolderPath } from "../../lib/message";
-import { Button } from "../Button";
+import type { RenameKind, RenameName, RenameRow } from "../../../../../types/rename";
+import { applyRename, previewRename } from "../../../lib/rename-client";
+import { cn } from "../../../lib/cn";
+import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
+import { Button } from "../../Button";
 
 const KINDS: { id: RenameKind; label: string }[] = [
   { id: "prefix", label: "Prefix" },

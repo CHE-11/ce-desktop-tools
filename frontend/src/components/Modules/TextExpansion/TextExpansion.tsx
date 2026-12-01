@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import type { Snippet } from "../../../../types/expansion";
-import { childPath } from "../../lib/message";
-import { Button } from "../Button";
-import { ExpansionOptionsDialog } from "../Dialogs/ExpansionOptionsDialog";
-import { SnippetTable } from "./SnippetTable";
-import { VaultLock } from "../VaultLock";
+import type { Snippet } from "../../../../../types/expansion";
+import { childPath } from "../../../lib/message";
+import { Button } from "../../Button";
+import { ExpansionOptionsDialog } from "../../Dialogs/ExpansionOptionsDialog";
+import { SnippetTable } from "../SnippetTable/SnippetTable";
+import { VaultLock } from "../../VaultLock";
 
 type TextExpansionProps = {
   settingsFolder: string;

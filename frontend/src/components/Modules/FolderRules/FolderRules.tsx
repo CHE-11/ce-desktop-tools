@@ -10,11 +10,11 @@ import type {
   FolderRuleStep,
   FolderRulesState,
   WatchedFolder,
-} from "../../../../types/folder-rules";
-import { cn } from "../../lib/cn";
-import { folderRulesActivity, folderRulesRun, folderRulesSave, folderRulesState } from "../../lib/folder-rules-client";
-import { baseName, messageOf, pickedFolderPath } from "../../lib/message";
-import { Button } from "../Button";
+} from "../../../../../types/folder-rules";
+import { cn } from "../../../lib/cn";
+import { folderRulesActivity, folderRulesRun, folderRulesSave, folderRulesState } from "../../../lib/folder-rules-client";
+import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
+import { Button } from "../../Button";
 
 const EMPTY: FolderRulesState = { settingsFolder: "", enabled: true, folders: [], error: null };
 

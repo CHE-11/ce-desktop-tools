@@ -1,12 +1,12 @@
 import { ChevronRight, Globe, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppCall, AppCallConnection, AppCallsSnapshot } from "../../../../types/app-calls";
-import { appCalls } from "../../lib/app-calls-client";
-import { openUrl } from "../../lib/app-client";
-import { cn } from "../../lib/cn";
-import { messageOf } from "../../lib/message";
-import { formatBytes, processKill } from "../../lib/processes-client";
-import { Button } from "../Button";
+import type { AppCall, AppCallConnection, AppCallsSnapshot } from "../../../../../types/app-calls";
+import { appCalls } from "../../../lib/app-calls-client";
+import { openUrl } from "../../../lib/app-client";
+import { cn } from "../../../lib/cn";
+import { messageOf } from "../../../lib/message";
+import { formatBytes, processKill } from "../../../lib/processes-client";
+import { Button } from "../../Button";
 
 const REFRESH_MS = 2000;
 const CONFIRM_MS = 3000;

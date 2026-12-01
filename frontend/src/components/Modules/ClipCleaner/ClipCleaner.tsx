@@ -1,11 +1,11 @@
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ClipCleaner as ClipCleanerSettings, ClipCleanerPreview, ClipRule } from "../../../../types/clipboard";
-import { clipboardCleanerPreview, clipboardCleanerSave, clipboardCleanerState } from "../../lib/clipboard-client";
-import { cn } from "../../lib/cn";
-import { messageOf } from "../../lib/message";
-import { useSettingsSection } from "../../lib/use-settings-section";
-import { Button } from "../Button";
+import type { ClipCleaner as ClipCleanerSettings, ClipCleanerPreview, ClipRule } from "../../../../../types/clipboard";
+import { clipboardCleanerPreview, clipboardCleanerSave, clipboardCleanerState } from "../../../lib/clipboard-client";
+import { cn } from "../../../lib/cn";
+import { messageOf } from "../../../lib/message";
+import { useSettingsSection } from "../../../lib/use-settings-section";
+import { Button } from "../../Button";
 const FIELD = "h-8 min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 font-mono text-sm text-zinc-100 outline-none focus:border-sky-500";
 
 function settingsOf(settings: ClipCleanerSettings) {

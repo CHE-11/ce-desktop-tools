@@ -1,10 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AsciiCode, AsciiState } from "../../../../types/ascii";
-import { asciiSave, asciiState, copyText } from "../../lib/ascii-client";
-import { messageOf } from "../../lib/message";
-import { Button } from "../Button";
+import type { AsciiCode, AsciiState } from "../../../../../types/ascii";
+import { asciiSave, asciiState, copyText } from "../../../lib/ascii-client";
+import { messageOf } from "../../../lib/message";
+import { Button } from "../../Button";
 
 const EMPTY: AsciiState = { settingsFolder: "", prefix: ":", entries: [], error: null };
 

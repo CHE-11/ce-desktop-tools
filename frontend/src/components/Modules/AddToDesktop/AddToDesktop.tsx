@@ -1,10 +1,10 @@
 import { AppWindow, MonitorDown, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { DesktopApp } from "../../../../types/desktop-apps";
-import { cn } from "../../lib/cn";
-import { desktopAppAdd, desktopApps, desktopAppsRefresh } from "../../lib/desktop-apps-client";
-import { messageOf } from "../../lib/message";
-import { Button } from "../Button";
+import type { DesktopApp } from "../../../../../types/desktop-apps";
+import { cn } from "../../../lib/cn";
+import { desktopAppAdd, desktopApps, desktopAppsRefresh } from "../../../lib/desktop-apps-client";
+import { messageOf } from "../../../lib/message";
+import { Button } from "../../Button";
 
 function rowId(appId: string) {
   return appId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80);

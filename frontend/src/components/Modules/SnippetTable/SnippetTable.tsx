@@ -1,9 +1,9 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FocusEvent } from "react";
-import type { Snippet } from "../../../../types/expansion";
-import { cn } from "../../lib/cn";
-import { Button } from "../Button";
+import type { Snippet } from "../../../../../types/expansion";
+import { cn } from "../../../lib/cn";
+import { Button } from "../../Button";
 
 type SortKey = "trigger" | "text" | "hidden" | "enabled";
 type SortDir = "asc" | "desc";

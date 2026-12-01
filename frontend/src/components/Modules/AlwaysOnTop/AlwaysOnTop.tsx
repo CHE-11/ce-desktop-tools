@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import type { AlwaysOnTopState, BorderColorMode } from "../../../../types/always-on-top";
-import { alwaysOnTopSave, alwaysOnTopState, alwaysOnTopUnpinAll } from "../../lib/always-on-top-client";
-import { messageOf } from "../../lib/message";
-import { useSettingsSection } from "../../lib/use-settings-section";
-import { Button } from "../Button";
-import { HotkeyField } from "../HotkeyField";
-import { SETTING_RANGE, SETTING_SELECT, SettingGroup, SettingRow } from "../SettingRow";
-import { Switch } from "../Switch";
+import type { AlwaysOnTopState, BorderColorMode } from "../../../../../types/always-on-top";
+import { alwaysOnTopSave, alwaysOnTopState, alwaysOnTopUnpinAll } from "../../../lib/always-on-top-client";
+import { messageOf } from "../../../lib/message";
+import { useSettingsSection } from "../../../lib/use-settings-section";
+import { Button } from "../../Button";
+import { HotkeyField } from "../../HotkeyField";
+import { SETTING_RANGE, SETTING_SELECT, SettingGroup, SettingRow } from "../../SettingRow";
+import { Switch } from "../../Switch";
 
 const SLIDER_DELAY = 300;
 const CHECKBOX = "size-4 accent-sky-500 disabled:opacity-40";

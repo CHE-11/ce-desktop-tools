@@ -1,11 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 import { Lock, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { ClipboardState } from "../../../../types/clipboard";
-import { clipboardClear, clipboardClearWindows, clipboardCopy, clipboardDelete, clipboardState } from "../../lib/clipboard-client";
-import { messageOf } from "../../lib/message";
-import { Button } from "../Button";
-import { VaultLock } from "../VaultLock";
+import type { ClipboardState } from "../../../../../types/clipboard";
+import { clipboardClear, clipboardClearWindows, clipboardCopy, clipboardDelete, clipboardState } from "../../../lib/clipboard-client";
+import { messageOf } from "../../../lib/message";
+import { Button } from "../../Button";
+import { VaultLock } from "../../VaultLock";
 
 type ClipboardProps = {
   settingsFolder: string;

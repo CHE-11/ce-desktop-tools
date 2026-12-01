@@ -1,10 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { DateExpand, DateExpandState } from "../../../../types/date-expand";
-import { dateSave, dateState } from "../../lib/date-expand-client";
-import { messageOf } from "../../lib/message";
-import { Button } from "../Button";
+import type { DateExpand, DateExpandState } from "../../../../../types/date-expand";
+import { dateSave, dateState } from "../../../lib/date-expand-client";
+import { messageOf } from "../../../lib/message";
+import { Button } from "../../Button";
 
 const EMPTY: DateExpandState = { settingsFolder: "", prefix: "", entries: [], error: null };
 

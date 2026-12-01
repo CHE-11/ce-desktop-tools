@@ -1,14 +1,14 @@
 import { ArrowLeftRight, Calculator as CalculatorIcon, Copy, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { CalcRef } from "../../../../types/calculator";
-import type { UnitsAnswer, UnitsCatalog } from "../../../../types/units";
-import { calculatorEval } from "../../lib/calculator-client";
-import { displayOf, useCalculatorTape, withInsertedRef } from "../../lib/calculator-tape";
-import { cn } from "../../lib/cn";
-import { messageOf } from "../../lib/message";
-import { unitsCatalog, unitsQuery } from "../../lib/units-client";
-import { leadingAmount, leftOf, PAIRS, slugOf } from "../../lib/units-helpers";
-import { Button } from "../Button";
+import type { CalcRef } from "../../../../../types/calculator";
+import type { UnitsAnswer, UnitsCatalog } from "../../../../../types/units";
+import { calculatorEval } from "../../../lib/calculator-client";
+import { displayOf, useCalculatorTape, withInsertedRef } from "../../../lib/calculator-tape";
+import { cn } from "../../../lib/cn";
+import { messageOf } from "../../../lib/message";
+import { unitsCatalog, unitsQuery } from "../../../lib/units-client";
+import { leadingAmount, leftOf, PAIRS, slugOf } from "../../../lib/units-helpers";
+import { Button } from "../../Button";
 
 const QUERY_KEY = "ce-desktop-tools.units-query";
 

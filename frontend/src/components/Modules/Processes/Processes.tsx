@@ -1,13 +1,13 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FileLocker, PortOwner, ProcessInfo } from "../../../../types/processes";
-import { revealPath } from "../../lib/app-client";
-import { cn } from "../../lib/cn";
-import { messageOf, pickedFolderPath } from "../../lib/message";
-import { fileLockers, formatBytes, portOwners, processIcons, processKill, processList } from "../../lib/processes-client";
-import { useConfirm } from "../../lib/use-confirm";
-import { Button } from "../Button";
+import type { FileLocker, PortOwner, ProcessInfo } from "../../../../../types/processes";
+import { revealPath } from "../../../lib/app-client";
+import { cn } from "../../../lib/cn";
+import { messageOf, pickedFolderPath } from "../../../lib/message";
+import { fileLockers, formatBytes, portOwners, processIcons, processKill, processList } from "../../../lib/processes-client";
+import { useConfirm } from "../../../lib/use-confirm";
+import { Button } from "../../Button";
 
 type Tab = "processes" | "port" | "locks";
 type SortKey = "name" | "pid" | "memory";
