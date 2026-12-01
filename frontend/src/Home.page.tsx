@@ -73,7 +73,7 @@ const EMPTY_EXPANSION: ExpansionState = {
 
 export function HomePage() {
   const updates = useAppUpdate();
-  const [tool, setTool] = useState<ToolId>("expansion");
+  const [tool, setTool] = useState<ToolId>("terminal");
   const [expansion, setExpansion] = useState<ExpansionState>(EMPTY_EXPANSION);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);

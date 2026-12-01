@@ -455,8 +455,11 @@ export function TerminalView({ ref, session, active, settings, onPaste, onExit, 
   }
 
   return (
-    <div id={`terminal-view-${session.id}`} className={cn("relative min-h-0 flex-1", active ? "flex" : "hidden")}>
-      <div id={`terminal-host-${session.id}`} ref={hostRef} className="min-h-0 flex-1 bg-zinc-950 p-2" />
+    <div
+      id={`terminal-view-${session.id}`}
+      className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden bg-zinc-950 p-2", active ? "flex" : "hidden")}
+    >
+      <div id={`terminal-host-${session.id}`} ref={hostRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
       {searchOpen ? (
         <div
           id={`terminal-search-${session.id}`}

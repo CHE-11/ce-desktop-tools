@@ -1,6 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ClipboardCopy, Copy, Eraser, FolderOpen, Minus, Plus, ScrollText, Search, Shield, X } from "lucide-react";
+import { ChevronDown, ClipboardCopy, Copy, Eraser, FolderOpen, Minus, Plus, ScrollText, Search, Shield, SquareTerminal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TerminalScript, TerminalScriptExtension, TerminalSettings } from "../../../../../types/app";
 import type { ShellInfo, ShellKind, TerminalSession } from "../../../../../types/terminal";
@@ -34,7 +34,6 @@ const DEFAULT_SETTINGS: TerminalSettings = {
 };
 
 const LINE_DELAY_MS = 60;
-const SELECT = "h-7 rounded-md border border-zinc-700 bg-zinc-950 px-1.5 text-xs text-zinc-100";
 
 type Tab = TerminalSession & { exited: boolean };
 
@@ -66,6 +65,8 @@ export function TerminalTool({ active }: Props) {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [newShell, setNewShell] = useState<ShellKind>("powershell");
+  const [shellMenuOpen, setShellMenuOpen] = useState(false);
+  const shellMenuRef = useRef<HTMLDivElement>(null);
   const [asAdmin, setAsAdmin] = useState(false);
   const [cwd, setCwd] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -85,6 +86,28 @@ export function TerminalTool({ active }: Props) {
   }, []);
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+
+  useEffect(() => {
+    if (!shellMenuOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!shellMenuRef.current?.contains(event.target as Node)) {
+        setShellMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShellMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [shellMenuOpen]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -309,81 +332,12 @@ export function TerminalTool({ active }: Props) {
     })();
   }
 
+  const preferredShell: ShellKind = shells.some((shell) => shell.id === settings.defaultShell) ? settings.defaultShell : newShell;
+
   return (
     <section id="terminal-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header id="terminal-tabs-bar" className="flex items-center gap-1 border-b border-zinc-800 px-2 py-1.5">
-        <nav id="terminal-tabs" role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {tabs.map((tab) => (
-            <div
-              id={`terminal-tab-${tab.id}`}
-              key={tab.id}
-              role="tab"
-              aria-selected={tab.id === activeId}
-              className={cn(
-                "group flex shrink-0 items-center gap-1 rounded-md pl-2 pr-1 text-xs",
-                tab.id === activeId ? "row-selected" : "text-zinc-400 hover:bg-zinc-800",
-              )}
-            >
-              {renamingId === tab.id ? (
-                <input
-                  id={`terminal-tab-${tab.id}-rename`}
-                  className="h-6 w-32 rounded border border-zinc-700 bg-zinc-950 px-1 text-xs text-zinc-100"
-                  defaultValue={tab.title}
-                  autoFocus
-                  onBlur={(event) => {
-                    const title = event.target.value.trim() || tab.title;
-                    setTabs((list) => list.map((item) => (item.id === tab.id ? { ...item, title } : item)));
-                    setRenamingId(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.currentTarget.blur();
-                    } else if (event.key === "Escape") {
-                      setRenamingId(null);
-                    }
-                  }}
-                />
-              ) : (
-                <button
-                  id={`terminal-tab-${tab.id}-select`}
-                  type="button"
-                  className={cn("flex h-7 max-w-48 items-center gap-1 truncate", tab.exited && "text-zinc-500 line-through")}
-                  title={`${tab.title} - ${tab.cwd}\nDouble-click to rename`}
-                  onClick={() => setActiveId(tab.id)}
-                  onDoubleClick={() => setRenamingId(tab.id)}
-                >
-                  {tab.admin ? (
-                    <Shield id={`terminal-tab-${tab.id}-admin`} className="size-3 shrink-0 text-amber-400" aria-hidden="true" />
-                  ) : null}
-                  {tab.title}
-                </button>
-              )}
-              <button
-                id={`terminal-tab-${tab.id}-close`}
-                type="button"
-                aria-label={`Close ${tab.title}`}
-                className="rounded p-0.5 text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100"
-                onClick={() => closeTab(tab.id)}
-              >
-                <X id={`terminal-tab-${tab.id}-close-icon`} className="size-3" aria-hidden="true" />
-              </button>
-            </div>
-          ))}
-        </nav>
-        <div id="terminal-new" className="flex shrink-0 items-center gap-1">
-          <select
-            id="terminal-new-shell"
-            className={SELECT}
-            aria-label="Shell for new tabs"
-            value={newShell}
-            onChange={(event) => setNewShell(event.target.value as ShellKind)}
-          >
-            {shells.map((shell) => (
-              <option id={`terminal-new-shell-${shell.id}`} key={shell.id} value={shell.id}>
-                {shell.label}
-              </option>
-            ))}
-          </select>
+      <header id="terminal-tabs-bar" className="flex items-center gap-1 border-b border-zinc-800 px-1.5 py-1 [&_button]:text-[11px]">
+        <div id="terminal-new-options" className="flex shrink-0 items-center gap-1">
           <Button
             id="terminal-new-cwd"
             variant="ghost"
@@ -415,18 +369,123 @@ export function TerminalTool({ active }: Props) {
             <Shield id="terminal-new-admin-icon" className={cn("size-3.5", asAdmin && "text-amber-400")} aria-hidden="true" />
             Admin
           </Button>
-          <Button
+        </div>
+        <nav id="terminal-tabs" role="tablist" aria-label="Terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+          {tabs.map((tab) => (
+            <div
+              id={`terminal-tab-${tab.id}`}
+              key={tab.id}
+              role="tab"
+              aria-selected={tab.id === activeId}
+              className={cn(
+                "group flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs",
+                tab.id === activeId
+                  ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200",
+              )}
+            >
+              {renamingId === tab.id ? (
+                <input
+                  id={`terminal-tab-${tab.id}-rename`}
+                  className="h-6 w-32 rounded border border-zinc-700 bg-zinc-950 px-1 text-xs text-zinc-100"
+                  defaultValue={tab.title}
+                  autoFocus
+                  onBlur={(event) => {
+                    const title = event.target.value.trim() || tab.title;
+                    setTabs((list) => list.map((item) => (item.id === tab.id ? { ...item, title } : item)));
+                    setRenamingId(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.currentTarget.blur();
+                    } else if (event.key === "Escape") {
+                      setRenamingId(null);
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  id={`terminal-tab-${tab.id}-select`}
+                  type="button"
+                  className={cn("flex h-7 max-w-40 items-center gap-1.5 truncate", tab.exited && "text-zinc-500 line-through")}
+                  title={`${tab.title} - ${tab.cwd}\nDouble-click to rename`}
+                  onClick={() => setActiveId(tab.id)}
+                  onDoubleClick={() => setRenamingId(tab.id)}
+                >
+                  {tab.admin ? (
+                    <Shield id={`terminal-tab-${tab.id}-admin`} className="size-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                  ) : (
+                    <SquareTerminal id={`terminal-tab-${tab.id}-icon`} className="size-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span id={`terminal-tab-${tab.id}-title`} className="truncate">
+                    {tab.title}
+                  </span>
+                </button>
+              )}
+              <button
+                id={`terminal-tab-${tab.id}-close`}
+                type="button"
+                aria-label={`Close ${tab.title}`}
+                className="rounded p-0.5 text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100"
+                onClick={() => closeTab(tab.id)}
+              >
+                <X id={`terminal-tab-${tab.id}-close-icon`} className="size-3" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </nav>
+        <div id="terminal-new" className="flex shrink-0 items-center">
+          <button
             id="terminal-new-tab"
-            variant="secondary"
-            size="sm"
+            type="button"
+            aria-label="New tab"
             title={asAdmin ? "New elevated tab" : "New tab"}
-            onClick={() => void openTab(newShell, cwd, asAdmin)}
+            className="flex size-7 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+            onClick={() => void openTab(preferredShell, cwd, asAdmin)}
           >
-            <Plus id="terminal-new-tab-icon" className="size-3.5" aria-hidden="true" />
-          </Button>
+            <Plus id="terminal-new-tab-icon" className="size-4" aria-hidden="true" />
+          </button>
+          <div id="terminal-new-shell-menu-wrap" ref={shellMenuRef} className="relative">
+            <button
+              id="terminal-new-shell"
+              type="button"
+              aria-label="Choose a shell"
+              aria-haspopup="menu"
+              aria-expanded={shellMenuOpen}
+              title="Open Command Prompt, PowerShell, or another shell"
+              className="flex size-7 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+              onClick={() => setShellMenuOpen((open) => !open)}
+            >
+              <ChevronDown id="terminal-new-shell-icon" className="size-3.5" aria-hidden="true" />
+            </button>
+            {shellMenuOpen ? (
+              <div
+                id="terminal-new-shell-menu"
+                role="menu"
+                aria-label="Shells"
+                className="absolute left-0 top-full z-20 mt-1 min-w-44 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-lg"
+              >
+                {shells.map((shell) => (
+                  <button
+                    id={`terminal-new-shell-${shell.id}`}
+                    key={shell.id}
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center px-3 py-1.5 text-left text-xs text-zinc-100 hover:bg-zinc-800"
+                    onClick={() => {
+                      setShellMenuOpen(false);
+                      void openTab(shell.id, cwd, asAdmin);
+                    }}
+                  >
+                    {shell.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
       </header>
-      <div id="terminal-toolbar" className="flex flex-wrap items-center gap-1 border-b border-zinc-800 px-2 py-1">
+      <div id="terminal-toolbar" className="flex flex-wrap items-center gap-1 border-b border-zinc-800 px-2 py-1 [&_button]:text-[11px] [&_label]:text-[11px]">
         <Button
           id="terminal-copy-last"
           variant="ghost"
@@ -485,38 +544,24 @@ export function TerminalTool({ active }: Props) {
           />
           Review multi-line paste
         </label>
-        <label id="terminal-default-shell-label" className="ml-2 flex items-center gap-1.5 text-xs text-zinc-300">
-          Default
-          <select
-            id="terminal-default-shell"
-            className={SELECT}
-            value={settings.defaultShell}
-            onChange={(event) => void updateSettings({ defaultShell: event.target.value as ShellKind })}
+        <div id="terminal-toolbar-end" className="ml-auto flex items-center gap-1">
+          {notice ? (
+            <span id="terminal-notice" className="text-xs text-emerald-400">
+              {notice}
+            </span>
+          ) : null}
+          <Button
+            id="terminal-scripts-toggle"
+            variant={settings.showScripts ? "secondary" : "ghost"}
+            size="xs"
+            aria-pressed={settings.showScripts}
+            title={settings.showScripts ? "Hide saved scripts" : "Show saved scripts"}
+            onClick={() => void updateSettings({ showScripts: !settings.showScripts })}
           >
-            {shells.map((shell) => (
-              <option id={`terminal-default-shell-${shell.id}`} key={shell.id} value={shell.id}>
-                {shell.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span id="terminal-toolbar-divider-3" className="mx-1 h-4 w-px bg-zinc-800" />
-        <Button
-          id="terminal-scripts-toggle"
-          variant={settings.showScripts ? "secondary" : "ghost"}
-          size="xs"
-          aria-pressed={settings.showScripts}
-          title={settings.showScripts ? "Hide saved scripts" : "Show saved scripts"}
-          onClick={() => void updateSettings({ showScripts: !settings.showScripts })}
-        >
-          <ScrollText id="terminal-scripts-toggle-icon" className="size-3.5" aria-hidden="true" />
-          Scripts
-        </Button>
-        {notice ? (
-          <span id="terminal-notice" className="ml-auto text-xs text-emerald-400">
-            {notice}
-          </span>
-        ) : null}
+            <ScrollText id="terminal-scripts-toggle-icon" className="size-3.5" aria-hidden="true" />
+            Scripts
+          </Button>
+        </div>
       </div>
       {error ? (
         <p id="terminal-error" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm text-red-300">
@@ -524,7 +569,7 @@ export function TerminalTool({ active }: Props) {
         </p>
       ) : null}
       <div id="terminal-body" className="flex min-h-0 flex-1">
-        <div id="terminal-views" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div id="terminal-views" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {dragOver ? (
             <div
               id="terminal-drop-overlay"
@@ -553,7 +598,7 @@ export function TerminalTool({ active }: Props) {
           {tabs.length === 0 ? (
             <div id="terminal-empty" className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-zinc-500">
               <p id="terminal-empty-copy">No terminals are open.</p>
-              <Button id="terminal-empty-new" variant="primary" onClick={() => void openTab(newShell, cwd, asAdmin)}>
+              <Button id="terminal-empty-new" variant="primary" onClick={() => void openTab(preferredShell, cwd, asAdmin)}>
                 <Plus id="terminal-empty-new-icon" className="size-3.5" aria-hidden="true" />
                 New terminal
               </Button>
