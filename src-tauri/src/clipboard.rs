@@ -22,6 +22,9 @@ const CLEAN_SILENCE_MS: u64 = 400;
 pub struct Clip {
     pub id: String,
     pub text: String,
+    /// HTML fragment captured with the copy. Older history files omit it.
+    #[serde(default)]
+    pub html: String,
     #[serde(default)]
     pub pinned: bool,
     #[serde(default)]
@@ -281,19 +284,67 @@ impl Clipboard {
     }
 
     pub fn copy(&self, id: String) -> Result<(), String> {
-        let text = self
+        let (text, html) = self
             .inner
             .clips
             .lock()
             .map_err(|_| "Clipboard history is unavailable.".to_string())?
             .iter()
             .find(|clip| clip.id == id)
-            .map(|clip| clip.text.clone())
+            .map(|clip| (clip.text.clone(), clip.html.clone()))
             .ok_or_else(|| "That clip is no longer in the history.".to_string())?;
+        self.place(text, html)
+    }
+
+    pub fn update(&self, id: String, text: String, html: String) -> Result<ClipboardState, String> {
+        if self.inner.locked.load(Ordering::Relaxed) {
+            return Err("Unlock the text expansion vault first.".into());
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Err("A clip needs some text.".into());
+        }
+        if text.chars().count() > MAX_TEXT {
+            return Err("That clip is too long.".into());
+        }
+        let html = stored_html(&html);
+        {
+            let clips = self
+                .inner
+                .clips
+                .lock()
+                .map_err(|_| "Clipboard history is unavailable.".to_string())?;
+            if !clips.iter().any(|clip| clip.id == id) {
+                return Err("That clip is no longer in the history.".into());
+            }
+        }
+        self.mutate(move |clips| {
+            if let Some(clip) = clips.iter_mut().find(|clip| clip.id == id) {
+                clip.text = text;
+                clip.html = html;
+            }
+        })
+    }
+
+    /// Puts text on the Windows clipboard without recording a new history entry.
+    pub fn place(&self, text: String, html: String) -> Result<(), String> {
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Err("A clip needs some text.".into());
+        }
+        let html = stored_html(&html);
         if let Ok(mut own) = self.inner.own_text.lock() {
             *own = Some(text.clone());
         }
-        set_clipboard_text(&text)
+        if let Err(error) = write_clipboard(&text, &html) {
+            if let Ok(mut own) = self.inner.own_text.lock() {
+                if own.as_deref() == Some(text.as_str()) {
+                    *own = None;
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn mutate(&self, change: impl FnOnce(&mut Vec<Clip>)) -> Result<ClipboardState, String> {
@@ -315,7 +366,7 @@ impl Clipboard {
 }
 
 impl Inner {
-    fn record(&self, text: String) {
+    fn record(&self, text: String, html: String) {
         let silenced = now_millis() < self.silence_until.load(Ordering::SeqCst);
         if self.take_own(&text) {
             return;
@@ -327,13 +378,13 @@ impl Inner {
             return;
         }
         let cleaned = self.cleaned(&text);
-        let text = if cleaned == text {
-            text
+        let (text, html) = if cleaned == text {
+            (text, html)
         } else if self.write_cleaned(&cleaned) {
             notify_cleaned(&text, &cleaned);
-            cleaned
+            (cleaned, String::new())
         } else {
-            text
+            (text, html)
         };
         if self.locked.load(Ordering::Relaxed) {
             return;
@@ -342,12 +393,13 @@ impl Inner {
         if text.is_empty() || text.chars().count() > MAX_TEXT {
             return;
         }
+        let html = stored_html(&html);
         {
             let mut clips = match self.clips.lock() {
                 Ok(clips) => clips,
                 Err(_) => return,
             };
-            push_clip(&mut clips, text);
+            push_clip(&mut clips, text, html);
         }
         if self.persist().is_ok() {
             self.emit();
@@ -503,7 +555,7 @@ fn write_vault_file(path: &std::path::Path, raw: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn push_clip(clips: &mut Vec<Clip>, text: String) {
+fn push_clip(clips: &mut Vec<Clip>, text: String, html: String) {
     let pinned = clips
         .iter()
         .find(|clip| clip.text == text)
@@ -520,6 +572,7 @@ fn push_clip(clips: &mut Vec<Clip>, text: String) {
         Clip {
             id,
             text,
+            html,
             pinned,
             copied_at: now_millis(),
         },
@@ -822,6 +875,153 @@ fn app_id_variant(
     Ok(variant)
 }
 
+#[cfg(windows)]
+fn open_clipboard_retry() -> bool {
+    use windows::Win32::System::DataExchange::OpenClipboard;
+    for _ in 0..8 {
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    false
+}
+
+#[cfg(windows)]
+fn decode_unicode(bytes: &[u8]) -> Option<String> {
+    let mut units = Vec::new();
+    for pair in bytes.chunks_exact(2) {
+        let unit = u16::from_le_bytes([pair[0], pair[1]]);
+        if unit == 0 {
+            break;
+        }
+        units.push(unit);
+        if units.len() > MAX_TEXT {
+            return None;
+        }
+    }
+    if units.is_empty() {
+        None
+    } else {
+        Some(String::from_utf16_lossy(&units))
+    }
+}
+
+#[cfg(windows)]
+fn decode_ansi(bytes: &[u8]) -> Option<String> {
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
+    if end == 0 {
+        None
+    } else {
+        Some(bytes[..end].iter().map(|byte| char::from(*byte)).collect())
+    }
+}
+
+/// Byte offsets in a `CF_HTML` payload point at the fragment Word and browsers paste.
+fn html_fragment(bytes: &[u8]) -> String {
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
+    let bytes = &bytes[..end];
+    let raw = String::from_utf8_lossy(bytes);
+    let Some(start) = header_number(&raw, "StartFragment") else {
+        return String::new();
+    };
+    let Some(end_at) = header_number(&raw, "EndFragment") else {
+        return String::new();
+    };
+    if start >= end_at || end_at > bytes.len() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&bytes[start..end_at])
+        .trim()
+        .to_string()
+}
+
+fn header_number(raw: &str, key: &str) -> Option<usize> {
+    let marker = format!("{key}:");
+    let start = raw.find(&marker)? + marker.len();
+    let digits: String = raw[start..]
+        .chars()
+        .take_while(|char| char.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
+}
+
+fn wrap_cf_html(fragment: &str) -> String {
+    let start_marker = "<!--StartFragment-->";
+    let end_marker = "<!--EndFragment-->";
+    let body =
+        format!("<html>\r\n<body>\r\n{start_marker}{fragment}{end_marker}\r\n</body>\r\n</html>");
+    let header_len = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n".len();
+    let start_html = header_len;
+    let start_fragment = header_len + "<html>\r\n<body>\r\n".len() + start_marker.len();
+    let end_fragment = start_fragment + fragment.len();
+    let end_html = header_len + body.len();
+    format!(
+        "Version:0.9\r\nStartHTML:{start_html:010}\r\nEndHTML:{end_html:010}\r\nStartFragment:{start_fragment:010}\r\nEndFragment:{end_fragment:010}\r\n{body}"
+    )
+}
+
+fn stored_html(html: &str) -> String {
+    let clean = sanitize_html(html.trim());
+    if clean.is_empty() || !clean.contains('<') || clean.chars().count() > MAX_TEXT {
+        String::new()
+    } else {
+        clean
+    }
+}
+
+fn sanitize_html(html: &str) -> String {
+    let mut clean = html.to_string();
+    for tag in [
+        "script", "iframe", "object", "embed", "link", "meta", "base", "form",
+    ] {
+        clean = strip_tag(&clean, tag);
+    }
+    let Ok(events) = regex::Regex::new(r#"(?i)\s+on[a-z0-9_:-]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#)
+    else {
+        return clean;
+    };
+    clean = events.replace_all(&clean, "").into_owned();
+    if let Ok(urls) = regex::Regex::new(
+        r#"(?i)\s+(href|src|xlink:href)\s*=\s*(['"])\s*(?:javascript|vbscript)\s*:[^'"]*(['"])"#,
+    ) {
+        clean = urls.replace_all(&clean, "").into_owned();
+    }
+    if let Ok(styles) = regex::Regex::new(r#"(?i)\sstyle\s*=\s*("[^"]*"|'[^']*')"#) {
+        clean = styles
+            .replace_all(&clean, |caps: &regex::Captures| {
+                let value = caps.get(1).map(|item| item.as_str()).unwrap_or("");
+                let lower = value.to_ascii_lowercase();
+                if lower.contains("expression")
+                    || lower.contains("javascript:")
+                    || lower.contains("behavior")
+                {
+                    String::new()
+                } else {
+                    caps.get(0)
+                        .map(|item| item.as_str().to_string())
+                        .unwrap_or_default()
+                }
+            })
+            .into_owned();
+    }
+    clean
+}
+
+fn strip_tag(html: &str, tag: &str) -> String {
+    let pattern = format!(r"(?is)<{tag}\b[^>]*>.*?</{tag}\s*>|<{tag}\b[^>]*/>|<{tag}\b[^>]*>");
+    match regex::Regex::new(&pattern) {
+        Ok(re) => re.replace_all(html, "").into_owned(),
+        Err(_) => html.to_string(),
+    }
+}
+
 fn truncate_chars(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         text.to_string()
@@ -867,8 +1067,8 @@ unsafe fn listen_loop(inner: Arc<Inner>) {
     ) -> LRESULT {
         if message == 0x031D {
             if let Some(listener) = LISTENER.get() {
-                if let Some(text) = read_clipboard_text() {
-                    listener.record(text);
+                if let Some(captured) = read_clipboard_capture() {
+                    listener.record(captured.text, captured.html);
                 }
             }
             return LRESULT(0);
@@ -935,19 +1135,159 @@ pub(crate) fn clipboard_gate() -> std::sync::MutexGuard<'static, ()> {
 }
 
 #[cfg(windows)]
+struct ClipboardCapture {
+    text: String,
+    html: String,
+}
+
+#[cfg(windows)]
 pub(crate) fn read_clipboard_text() -> Option<String> {
+    read_clipboard_capture().map(|captured| captured.text)
+}
+
+#[cfg(windows)]
+fn read_clipboard_capture() -> Option<ClipboardCapture> {
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+    };
+    use windows::core::w;
+
+    const CF_TEXT: u32 = 1;
+    const CF_UNICODETEXT: u32 = 13;
     let _gate = clipboard_gate();
-    let text = clipboard_win::get_clipboard_string().ok()?;
-    if text.is_empty() || text.encode_utf16().count() > MAX_TEXT {
-        return None;
+    unsafe {
+        if !open_clipboard_retry() {
+            return None;
+        }
+        let text = read_open_format(CF_UNICODETEXT)
+            .and_then(|bytes| decode_unicode(&bytes))
+            .or_else(|| read_open_format(CF_TEXT).and_then(|bytes| decode_ansi(&bytes)));
+        let html_format = RegisterClipboardFormatW(w!("HTML Format"));
+        let html = if html_format != 0 && IsClipboardFormatAvailable(html_format).is_ok() {
+            read_open_format(html_format)
+                .map(|bytes| html_fragment(&bytes))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let _ = CloseClipboard();
+        let text = text?;
+        if text.is_empty() || text.encode_utf16().count() > MAX_TEXT {
+            return None;
+        }
+        Some(ClipboardCapture { text, html })
     }
-    Some(text)
+}
+
+#[cfg(windows)]
+unsafe fn read_open_format(format: u32) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::GetClipboardData;
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    unsafe {
+        let handle = GetClipboardData(format).ok()?;
+        let global = HGLOBAL(handle.0);
+        let size = GlobalSize(global);
+        if size == 0 || size > 4 * 1024 * 1024 {
+            return None;
+        }
+        let pointer = GlobalLock(global);
+        if pointer.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(pointer.cast::<u8>(), size).to_vec();
+        let _ = GlobalUnlock(global);
+        Some(bytes)
+    }
 }
 
 #[cfg(windows)]
 pub(crate) fn set_clipboard_text(text: &str) -> Result<(), String> {
+    set_clipboard_contents(text, "")
+}
+
+fn write_clipboard(text: &str, html: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        return set_clipboard_contents(text, html);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = html;
+        set_clipboard_text(text)
+    }
+}
+
+#[cfg(windows)]
+fn set_clipboard_contents(text: &str, html: &str) -> Result<(), String> {
+    if html.is_empty() {
+        let _gate = clipboard_gate();
+        return clipboard_win::set_clipboard_string(text)
+            .map_err(|_| "Couldn't copy that clip.".into());
+    }
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW,
+    };
+    use windows::core::w;
+
+    const CF_UNICODETEXT: u32 = 13;
     let _gate = clipboard_gate();
-    clipboard_win::set_clipboard_string(text).map_err(|_| "Couldn't copy that clip.".into())
+    let html_format = unsafe { RegisterClipboardFormatW(w!("HTML Format")) };
+    if html_format == 0 {
+        return clipboard_win::set_clipboard_string(text)
+            .map_err(|_| "Couldn't copy that clip.".into());
+    }
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    wide.push(0);
+    let mut text_bytes = Vec::with_capacity(wide.len() * 2);
+    for unit in wide {
+        text_bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    let mut html_bytes = wrap_cf_html(html).into_bytes();
+    html_bytes.push(0);
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return Err("Couldn't copy that clip.".into());
+        }
+        if EmptyClipboard().is_err() {
+            let _ = CloseClipboard();
+            return Err("Couldn't copy that clip.".into());
+        }
+        if put_format(CF_UNICODETEXT, &text_bytes).is_err() {
+            let _ = CloseClipboard();
+            return Err("Couldn't copy that clip.".into());
+        }
+        if put_format(html_format, &html_bytes).is_err() {
+            let _ = CloseClipboard();
+            return Err("Couldn't copy that clip.".into());
+        }
+        let _ = CloseClipboard();
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+unsafe fn put_format(format: u32, bytes: &[u8]) -> Result<(), ()> {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE};
+    use windows::Win32::System::DataExchange::SetClipboardData;
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+
+    unsafe {
+        let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(|_| ())?;
+        let pointer = GlobalLock(global);
+        if pointer.is_null() {
+            let _ = GlobalFree(Some(global));
+            return Err(());
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), pointer.cast(), bytes.len());
+        let _ = GlobalUnlock(global);
+        if SetClipboardData(format, Some(HANDLE(global.0))).is_err() {
+            let _ = GlobalFree(Some(global));
+            return Err(());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
@@ -982,7 +1322,8 @@ pub(crate) fn clear_clipboard() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Clip, ClipCleanerFile, ClipRule, MAX_UNPINNED, apply_rules, clean_notice, push_clip,
+        Clip, ClipCleanerFile, ClipRule, MAX_UNPINNED, apply_rules, clean_notice, html_fragment,
+        push_clip, sanitize_html, wrap_cf_html,
     };
 
     fn rule(find: &str, replace: &str, case_insensitive: bool) -> ClipRule {
@@ -1000,6 +1341,7 @@ mod tests {
         Clip {
             id: text.into(),
             text: text.into(),
+            html: String::new(),
             pinned,
             copied_at: 0,
         }
@@ -1008,7 +1350,8 @@ mod tests {
     #[test]
     fn a_repeat_moves_to_the_front() {
         let mut clips = vec![clip("old", false), clip("keep", false)];
-        push_clip(&mut clips, "keep".into());
+        push_clip(&mut clips, "keep".into(), "<b>keep</b>".into());
+        assert_eq!(clips[0].html, "<b>keep</b>");
         assert_eq!(clips[0].text, "keep");
         assert_eq!(clips.len(), 2);
     }
@@ -1017,7 +1360,7 @@ mod tests {
     fn history_keeps_the_newest_clips() {
         let mut clips = vec![clip("oldest", true)];
         for index in 0..=MAX_UNPINNED {
-            push_clip(&mut clips, format!("item-{index}"));
+            push_clip(&mut clips, format!("item-{index}"), String::new());
         }
         assert!(!clips.iter().any(|clip| clip.text == "oldest"));
         assert_eq!(clips.len(), MAX_UNPINNED);
@@ -1078,6 +1421,30 @@ mod tests {
         use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
         let mut variant = super::app_id_variant("com.ce.desktop-tools").expect("app id");
         unsafe { PropVariantClear(&mut variant).expect("free") };
+    }
+
+    #[test]
+    fn an_older_clip_without_html_still_loads() {
+        let clip: Clip =
+            serde_json::from_str(r#"{"id":"a","text":"hi","pinned":false,"copiedAt":1}"#).unwrap();
+        assert_eq!(clip.html, "");
+        assert_eq!(clip.text, "hi");
+    }
+
+    #[test]
+    fn cf_html_round_trips_the_fragment() {
+        let fragment = "<b>Hello</b>";
+        let wrapped = wrap_cf_html(fragment);
+        assert_eq!(html_fragment(wrapped.as_bytes()), fragment);
+    }
+
+    #[test]
+    fn html_keeps_formatting_and_drops_scripts() {
+        let clean = sanitize_html(r#"<p onclick="alert(1)">Hi</p><script>alert(1)</script>"#);
+        assert!(clean.contains("<p"));
+        assert!(clean.contains("Hi"));
+        assert!(!clean.to_ascii_lowercase().contains("onclick"));
+        assert!(!clean.to_ascii_lowercase().contains("script"));
     }
 
     #[test]

@@ -13,6 +13,14 @@ export function clipboardCopy(id: string) {
   return invoke<void>("clipboard_copy", { id });
 }
 
+export function clipboardUpdate(id: string, text: string, html: string) {
+  return invoke<ClipboardState>("clipboard_update", { id, text, html });
+}
+
+export function clipboardPlace(text: string, html: string) {
+  return invoke<void>("clipboard_place", { text, html });
+}
+
 export function clipboardClear() {
   return invoke<ClipboardState>("clipboard_clear");
 }

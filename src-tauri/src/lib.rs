@@ -430,6 +430,25 @@ fn clipboard_copy(
 }
 
 #[tauri::command]
+fn clipboard_update(
+    clipboard: tauri::State<'_, clipboard::Clipboard>,
+    id: String,
+    text: String,
+    html: String,
+) -> Result<clipboard::ClipboardState, String> {
+    clipboard.update(id, text, html)
+}
+
+#[tauri::command]
+fn clipboard_place(
+    clipboard: tauri::State<'_, clipboard::Clipboard>,
+    text: String,
+    html: String,
+) -> Result<(), String> {
+    clipboard.place(text, html)
+}
+
+#[tauri::command]
 fn clipboard_clear(
     clipboard: tauri::State<'_, clipboard::Clipboard>,
 ) -> Result<clipboard::ClipboardState, String> {
@@ -1067,6 +1086,8 @@ pub fn run() {
             clipboard_state,
             clipboard_delete,
             clipboard_copy,
+            clipboard_update,
+            clipboard_place,
             clipboard_clear,
             clipboard_clear_windows,
             clipboard_cleaner_state,
