@@ -6,7 +6,7 @@ mod store;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -299,7 +299,11 @@ impl Expansion {
             .read()
             .map(|slot| slot.clone())
             .unwrap_or_default();
-        let snippets = store::normalize_snippets(keep_hidden_text(&existing, snippets))?;
+        let snippets = stamp_modified(
+            &existing,
+            store::normalize_snippets(keep_hidden_text(&existing, snippets))?,
+            now_millis(),
+        );
         if locked {
             self.save_locked(&vault, snippets, &existing, needs_pin)
         } else {
@@ -318,15 +322,18 @@ impl Expansion {
             if !snippet.hidden {
                 continue;
             }
-            let known = existing
+            let previous = existing
                 .iter()
-                .any(|item| item.id == snippet.id && item.hidden);
-            if !known {
+                .find(|item| item.id == snippet.id && item.hidden);
+            if previous.is_none() {
                 return Err(if needs_pin {
                     "Create a PIN before hiding a snippet.".into()
                 } else {
                     "Unlock the vault before hiding a snippet.".into()
                 });
+            }
+            if previous.is_some_and(|item| item.text != snippet.text) {
+                return Err("Unlock the vault before changing a hidden replacement.".into());
             }
         }
         let path = store::file_path(vault);
@@ -1191,6 +1198,35 @@ pub fn is_quitting() -> bool {
     QUITTING.load(Ordering::SeqCst)
 }
 
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Keeps a snippet's modified time when nothing about it changed. A new snippet, or one whose
+/// trigger, replacement, hidden flag, or enabled flag changed, is stamped with `now`.
+fn stamp_modified(existing: &[Snippet], snippets: Vec<Snippet>, now: u64) -> Vec<Snippet> {
+    snippets
+        .into_iter()
+        .map(|mut snippet| {
+            snippet.modified_at = match existing.iter().find(|item| item.id == snippet.id) {
+                Some(previous) if same_snippet_content(previous, &snippet) => previous.modified_at,
+                _ => Some(now),
+            };
+            snippet
+        })
+        .collect()
+}
+
+fn same_snippet_content(previous: &Snippet, snippet: &Snippet) -> bool {
+    previous.trigger == snippet.trigger
+        && previous.text == snippet.text
+        && previous.enabled == snippet.enabled
+        && previous.hidden == snippet.hidden
+}
+
 fn keep_hidden_text(existing: &[Snippet], incoming: Vec<Snippet>) -> Vec<Snippet> {
     incoming
         .into_iter()
@@ -1200,7 +1236,9 @@ fn keep_hidden_text(existing: &[Snippet], incoming: Vec<Snippet>) -> Vec<Snippet
                 .find(|item| !item.id.is_empty() && item.id == snippet.id)
             {
                 if previous.hidden {
-                    snippet.text = previous.text.clone();
+                    if snippet.text.is_empty() {
+                        snippet.text = previous.text.clone();
+                    }
                     snippet.hidden = true;
                 }
             }
@@ -1282,6 +1320,99 @@ mod tests {
         let now = SystemTime::UNIX_EPOCH;
         assert_eq!(remaining_lock_seconds(true, Some(now), now), None);
         assert_eq!(remaining_lock_seconds(false, None, now), None);
+    }
+
+    #[test]
+    fn blank_hidden_edit_keeps_the_secret_and_typed_text_replaces_it() {
+        let existing = vec![hidden_snippet("id", ";pin", "secret")];
+        let kept = keep_hidden_text(&existing, vec![hidden_snippet("id", ";pin", "")]);
+        assert_eq!(kept[0].text, "secret");
+        assert!(kept[0].hidden);
+
+        let replaced = keep_hidden_text(&existing, vec![hidden_snippet("id", ";pin", "next")]);
+        assert_eq!(replaced[0].text, "next");
+        assert!(replaced[0].hidden);
+
+        let still_hidden = keep_hidden_text(
+            &existing,
+            vec![snippet_row("id", ";pin", "next", false)],
+        );
+        assert_eq!(still_hidden[0].text, "next");
+        assert!(still_hidden[0].hidden);
+
+        let plain = vec![snippet_row("id", ";sig", "thanks", false)];
+        let edited = keep_hidden_text(&plain, vec![snippet_row("id", ";sig", "thanks again", false)]);
+        assert_eq!(edited[0].text, "thanks again");
+        assert!(!edited[0].hidden);
+    }
+
+    fn hidden_snippet(id: &str, trigger: &str, text: &str) -> Snippet {
+        snippet_row(id, trigger, text, true)
+    }
+
+    fn snippet_row(id: &str, trigger: &str, text: &str, hidden: bool) -> Snippet {
+        Snippet {
+            id: id.into(),
+            trigger: trigger.into(),
+            text: text.into(),
+            enabled: true,
+            hidden,
+            modified_at: None,
+        }
+    }
+
+    fn snippet_at(
+        id: &str,
+        trigger: &str,
+        text: &str,
+        hidden: bool,
+        modified_at: Option<u64>,
+    ) -> Snippet {
+        let mut snippet = snippet_row(id, trigger, text, hidden);
+        snippet.modified_at = modified_at;
+        snippet
+    }
+
+    #[test]
+    fn modified_at_changes_only_when_the_snippet_changes() {
+        let existing = vec![snippet_at("a", ";sig", "Thanks", false, Some(10))];
+        let same = stamp_modified(
+            &existing,
+            vec![snippet_at("a", ";sig", "Thanks", false, None)],
+            99,
+        );
+        assert_eq!(same[0].modified_at, Some(10));
+
+        let edited = stamp_modified(
+            &existing,
+            vec![snippet_at("a", ";sig", "Hello", false, None)],
+            99,
+        );
+        assert_eq!(edited[0].modified_at, Some(99));
+
+        let created = stamp_modified(
+            &existing,
+            vec![snippet_at("b", ";new", "Hi", false, None)],
+            99,
+        );
+        assert_eq!(created[0].modified_at, Some(99));
+
+        let unknown = stamp_modified(
+            &[snippet_at("a", ";sig", "Thanks", false, None)],
+            vec![snippet_at("a", ";sig", "Thanks", false, Some(5))],
+            99,
+        );
+        assert_eq!(unknown[0].modified_at, None);
+
+        let hidden = vec![snippet_at("a", ";pin", "secret", true, Some(10))];
+        let replaced = stamp_modified(&hidden, vec![snippet_at("a", ";pin", "next", true, None)], 99);
+        assert_eq!(replaced[0].modified_at, Some(99));
+        let kept = stamp_modified(
+            &hidden,
+            vec![snippet_at("a", ";pin", "secret", true, None)],
+            99,
+        );
+        assert_eq!(kept[0].modified_at, Some(10));
     }
 
     #[test]

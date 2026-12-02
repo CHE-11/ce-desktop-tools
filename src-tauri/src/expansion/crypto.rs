@@ -73,6 +73,7 @@ mod tests {
             text: "Thanks".into(),
             enabled: true,
             hidden: false,
+            modified_at: None,
         }
     }
 

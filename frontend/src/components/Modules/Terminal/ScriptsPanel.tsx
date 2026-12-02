@@ -1,5 +1,5 @@
-import { ChevronLeft, Pencil, Play, Plus, Save, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ArrowDown, ArrowUp, ChevronLeft, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { TerminalScript, TerminalScriptExtension } from "../../../../../types/app";
 import { cn } from "../../../lib/cn";
 import { Button } from "../../Button";
@@ -16,7 +16,22 @@ const EXTENSIONS: { id: TerminalScriptExtension; label: string; shell: string }[
   { id: "bat", label: ".bat", shell: "Command Prompt" },
 ];
 
-const SELECT = "h-7 shrink-0 rounded-md border border-zinc-700 bg-zinc-950 px-1.5 text-xs text-zinc-100";
+const SELECT = "h-7 shrink-0 rounded-md border border-zinc-700 bg-zinc-950 px-1.5 text-xs";
+
+const EXTENSION_BADGE: Record<TerminalScriptExtension, string> = {
+  ps1: "bg-sky-500/20 text-sky-300",
+  cmd: "bg-amber-500/20 text-amber-300",
+  bat: "bg-orange-500/20 text-orange-300",
+};
+
+const EXTENSION_TEXT: Record<TerminalScriptExtension, string> = {
+  ps1: "text-sky-300",
+  cmd: "text-amber-300",
+  bat: "text-orange-300",
+};
+
+type ScriptSortKey = "extension" | "name";
+type ScriptSortDir = "asc" | "desc";
 
 type Props = {
   scripts: TerminalScript[];
@@ -58,6 +73,19 @@ function writeScriptsWidth(width: number) {
   }
 }
 
+function scriptName(script: TerminalScript) {
+  return script.name.trim() || "Untitled";
+}
+
+function compareScripts(a: TerminalScript, b: TerminalScript, key: ScriptSortKey, dir: ScriptSortDir) {
+  const byName = scriptName(a).localeCompare(scriptName(b), undefined, { sensitivity: "base" });
+  const byExtension = a.extension.localeCompare(b.extension);
+  const primary = key === "name" ? byName : byExtension;
+  const secondary = key === "name" ? byExtension : byName;
+  const order = primary || secondary;
+  return dir === "asc" ? order : -order;
+}
+
 function draftOf(
   selected: TerminalScript | null,
   name: string,
@@ -78,12 +106,27 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
   const [extension, setExtension] = useState<TerminalScriptExtension>("ps1");
   const [body, setBody] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [sortKey, setSortKey] = useState<ScriptSortKey>("name");
+  const [sortDir, setSortDir] = useState<ScriptSortDir>("asc");
   const [width, setWidth] = useState(readScriptsWidth);
   const widthRef = useRef(width);
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
 
   const selected = editingId ? (scripts.find((script) => script.id === editingId) ?? null) : null;
   const editing = editingId !== null;
+  const sorted = useMemo(
+    () => [...scripts].sort((a, b) => compareScripts(a, b, sortKey, sortDir)),
+    [scripts, sortKey, sortDir],
+  );
+
+  const toggleSort = (key: ScriptSortKey) => {
+    if (sortKey === key) {
+      setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(key);
+    setSortDir("asc");
+  };
 
   useEffect(() => {
     if (!editingId) {
@@ -189,6 +232,14 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
   }
 
   function closeEditor() {
+    if (selected && body.trim().length === 0) {
+      if (selected.body.trim().length === 0) {
+        onSave(scripts.filter((script) => script.id !== selected.id));
+      }
+      setEditingId(null);
+      setDirty(false);
+      return;
+    }
     if (dirty && selected) {
       onSave(flushDraft());
     }
@@ -267,19 +318,9 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
             </div>
             <div id="terminal-scripts-editor" className="flex min-h-0 flex-1 flex-col gap-1.5 p-2">
               <div id="terminal-scripts-name-row" className="flex items-center gap-1">
-                <input
-                  id="terminal-scripts-name"
-                  className="h-7 min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 outline-none focus:border-sky-500"
-                  placeholder="Name"
-                  value={name}
-                  onChange={(event) => {
-                    setName(event.target.value);
-                    setDirty(true);
-                  }}
-                />
                 <select
                   id="terminal-scripts-extension"
-                  className={SELECT}
+                  className={cn(SELECT, EXTENSION_TEXT[extension])}
                   aria-label="Script file extension"
                   title={`Runs in ${extensionMeta.shell}`}
                   value={extension}
@@ -294,6 +335,16 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
                     </option>
                   ))}
                 </select>
+                <input
+                  id="terminal-scripts-name"
+                  className="h-7 min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 outline-none focus:border-sky-500"
+                  placeholder="Name"
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setDirty(true);
+                  }}
+                />
               </div>
               <textarea
                 id="terminal-scripts-body"
@@ -346,66 +397,100 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
                 <Plus id="terminal-scripts-new-icon" className="size-3.5" aria-hidden="true" />
               </Button>
             </div>
+            <div id="terminal-scripts-columns" className="flex items-center gap-0.5 border-b border-zinc-800 py-0.5 pl-3 pr-1.5">
+              <div id="terminal-scripts-columns-fields" className="flex min-w-0 flex-1 items-center gap-1.5">
+                <ScriptSortHeader
+                  id="terminal-scripts-sort-extension"
+                  label="Ext"
+                  column="extension"
+                  active={sortKey}
+                  dir={sortDir}
+                  onSort={toggleSort}
+                  className="w-14 shrink-0"
+                />
+                <ScriptSortHeader
+                  id="terminal-scripts-sort-name"
+                  label="Name"
+                  column="name"
+                  active={sortKey}
+                  dir={sortDir}
+                  onSort={toggleSort}
+                  className="min-w-0 flex-1"
+                />
+              </div>
+              <span id="terminal-scripts-columns-actions" className="w-[2.625rem] shrink-0" aria-hidden="true" />
+            </div>
             <ul id="terminal-scripts-list" className="min-h-0 flex-1 overflow-y-auto py-1">
-              {scripts.length === 0 ? (
+              {sorted.length === 0 ? (
                 <li id="terminal-scripts-empty" className="px-3 py-6 text-center text-xs text-zinc-500">
                   No scripts yet
                 </li>
               ) : (
-                scripts.map((script) => (
+                sorted.map((script) => (
                   <li id={`terminal-script-item-${script.id}`} key={script.id} className="px-1">
                     <div
                       id={`terminal-script-row-${script.id}`}
-                      className="group flex items-center gap-0.5 rounded-md pl-2 pr-0.5 text-zinc-300 hover:bg-zinc-800/80"
+                      className="group flex cursor-pointer items-center gap-0.5 rounded-md pl-2 pr-0.5 text-zinc-300 hover:bg-zinc-800/80"
+                      onClick={() => openEditor(script)}
                     >
-                      <div
+                      <button
                         id={`terminal-script-label-${script.id}`}
-                        className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-xs"
+                        type="button"
+                        title="Edit"
+                        aria-label={`Edit ${script.name || "Untitled"}`}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left text-xs"
+                        onClick={() => openEditor(script)}
                       >
-                        <span id={`terminal-script-name-${script.id}`} className="min-w-0 flex-1 truncate">
-                          {script.name || "Untitled"}
-                        </span>
                         <span
                           id={`terminal-script-ext-${script.id}`}
-                          className="shrink-0 font-mono text-[10px] text-zinc-500"
+                          title={EXTENSIONS.find((entry) => entry.id === script.extension)?.shell}
+                          className={cn(
+                            "w-14 shrink-0 rounded px-1 text-center font-mono text-[10px] leading-4",
+                            EXTENSION_BADGE[script.extension],
+                          )}
                         >
                           .{script.extension}
                         </span>
-                      </div>
-                      <button
-                        id={`terminal-script-run-${script.id}`}
-                        type="button"
-                        aria-label={`Run ${script.name || "Untitled"}`}
-                        title="Run"
-                        disabled={script.body.trim().length === 0}
-                        className={cn(
-                          "rounded p-1 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-sky-300 group-hover:opacity-100 focus-visible:opacity-100",
-                          "disabled:cursor-not-allowed disabled:opacity-0 disabled:group-hover:opacity-40",
-                        )}
-                        onClick={() => onRun(script.body, script.extension)}
-                      >
-                        <Play id={`terminal-script-run-icon-${script.id}`} className="size-3" aria-hidden="true" />
+                        <span id={`terminal-script-name-${script.id}`} className="min-w-0 flex-1 truncate">
+                          {scriptName(script)}
+                        </span>
                       </button>
-                      <button
-                        id={`terminal-script-edit-${script.id}`}
-                        type="button"
-                        aria-label={`Edit ${script.name || "Untitled"}`}
-                        title="Edit"
-                        className="rounded p-1 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-zinc-100 group-hover:opacity-100 focus-visible:opacity-100"
-                        onClick={() => openEditor(script)}
+                      <span
+                        id={`terminal-script-run-wrap-${script.id}`}
+                        className="inline-flex"
+                        onClick={(event) => event.stopPropagation()}
                       >
-                        <Pencil id={`terminal-script-edit-icon-${script.id}`} className="size-3" aria-hidden="true" />
-                      </button>
-                      <button
-                        id={`terminal-script-delete-${script.id}`}
-                        type="button"
-                        aria-label={`Delete ${script.name || "Untitled"}`}
-                        title="Delete"
-                        className="rounded p-1 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-red-300 group-hover:opacity-100 focus-visible:opacity-100"
-                        onClick={() => remove(script.id)}
+                        <button
+                          id={`terminal-script-run-${script.id}`}
+                          type="button"
+                          aria-label={`Run ${script.name || "Untitled"}`}
+                          title="Run"
+                          disabled={script.body.trim().length === 0}
+                          className={cn(
+                            "rounded p-1 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-sky-300 group-hover:opacity-100 focus-visible:opacity-100",
+                            "disabled:cursor-not-allowed disabled:opacity-0 disabled:group-hover:opacity-40",
+                          )}
+                          onClick={() => onRun(script.body, script.extension)}
+                        >
+                          <Play id={`terminal-script-run-icon-${script.id}`} className="size-3" aria-hidden="true" />
+                        </button>
+                      </span>
+                      <span
+                        id={`terminal-script-delete-wrap-${script.id}`}
+                        className="inline-flex"
+                        onClick={(event) => event.stopPropagation()}
                       >
-                        <Trash2 id={`terminal-script-delete-icon-${script.id}`} className="size-3" aria-hidden="true" />
-                      </button>
+                        <button
+                          id={`terminal-script-delete-${script.id}`}
+                          type="button"
+                          aria-label={`Delete ${script.name || "Untitled"}`}
+                          title="Delete"
+                          className="rounded p-1 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-red-300 group-hover:opacity-100 focus-visible:opacity-100"
+                          onClick={() => remove(script.id)}
+                        >
+                          <Trash2 id={`terminal-script-delete-icon-${script.id}`} className="size-3" aria-hidden="true" />
+                        </button>
+                      </span>
                     </div>
                   </li>
                 ))
@@ -415,5 +500,46 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
         )}
       </aside>
     </div>
+  );
+}
+
+function ScriptSortHeader({
+  id,
+  label,
+  column,
+  active,
+  dir,
+  onSort,
+  className,
+}: {
+  id: string;
+  label: string;
+  column: ScriptSortKey;
+  active: ScriptSortKey;
+  dir: ScriptSortDir;
+  onSort: (key: ScriptSortKey) => void;
+  className?: string;
+}) {
+  const selected = active === column;
+  return (
+    <button
+      id={id}
+      type="button"
+      aria-sort={selected ? (dir === "asc" ? "ascending" : "descending") : "none"}
+      title={`Sort by ${label.toLowerCase()}`}
+      className={cn(
+        "flex items-center gap-0.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-200",
+        selected && "text-zinc-200",
+        className,
+      )}
+      onClick={() => onSort(column)}
+    >
+      <span id={`${id}-label`}>{label}</span>
+      {selected && dir === "desc" ? (
+        <ArrowDown id={`${id}-icon`} className="size-3 shrink-0" aria-hidden="true" />
+      ) : (
+        <ArrowUp id={`${id}-icon`} className={cn("size-3 shrink-0", !selected && "invisible")} aria-hidden="true" />
+      )}
+    </button>
   );
 }

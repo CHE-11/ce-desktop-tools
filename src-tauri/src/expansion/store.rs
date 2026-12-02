@@ -24,6 +24,9 @@ pub struct Snippet {
     pub enabled: bool,
     #[serde(default)]
     pub hidden: bool,
+    /// Unix milliseconds. Missing on files saved before this field existed.
+    #[serde(default)]
+    pub modified_at: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -254,6 +257,7 @@ pub fn normalize_snippets(snippets: Vec<Snippet>) -> Result<Vec<Snippet>, String
             text: snippet.text.replace("\r\n", "\n").replace('\r', "\n"),
             enabled: snippet.enabled,
             hidden: snippet.hidden,
+            modified_at: snippet.modified_at,
         });
     }
     Ok(next)
@@ -277,6 +281,7 @@ mod tests {
         assert!(file.snippets[0].enabled);
         assert!(!file.snippets[0].hidden);
         assert_eq!(file.snippets[0].text, "Thanks");
+        assert_eq!(file.snippets[0].modified_at, None);
     }
 
     #[test]
@@ -313,6 +318,7 @@ mod tests {
                 text: "Thanks".into(),
                 enabled: true,
                 hidden: false,
+                modified_at: Some(1_700_000_000_000),
             },
             super::Snippet {
                 id: "b".into(),
@@ -320,6 +326,7 @@ mod tests {
                 text: "secret-value".into(),
                 enabled: true,
                 hidden: true,
+                modified_at: None,
             },
         ];
         let seal = serde_json::json!({
@@ -330,6 +337,8 @@ mod tests {
         assert!(raw.contains("Thanks"));
         assert!(!raw.contains("secret-value"));
         assert!(raw.contains("\"hidden\": true"));
+        assert!(raw.contains("\"modifiedAt\": 1700000000000"));
+        assert!(raw.contains("\"modifiedAt\": null"));
         let DiskVault::Split {
             snippets: loaded,
             seal: loaded_seal,

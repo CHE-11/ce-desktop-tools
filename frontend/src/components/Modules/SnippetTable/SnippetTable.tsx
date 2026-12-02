@@ -5,7 +5,7 @@ import type { Snippet } from "../../../../../types/expansion";
 import { cn } from "../../../lib/cn";
 import { Button } from "../../Button";
 
-type SortKey = "trigger" | "text" | "hidden" | "enabled";
+type SortKey = "trigger" | "text" | "hidden" | "enabled" | "modified";
 type SortDir = "asc" | "desc";
 
 type Draft = {
@@ -42,6 +42,7 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const latest = useRef(snippets);
   const draftKeys = useRef(1);
+  const discardText = useRef(new Set<string>());
 
   useEffect(() => {
     latest.current = snippets;
@@ -60,7 +61,12 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
         if (!edit || edit.error) {
           continue;
         }
-        if (snippet.hidden || (edit.trigger === snippet.trigger && edit.text === snippet.text && edit.hidden === snippet.hidden && edit.enabled === snippet.enabled)) {
+        const unchanged =
+          edit.trigger === snippet.trigger &&
+          edit.hidden === snippet.hidden &&
+          edit.enabled === snippet.enabled &&
+          (snippet.hidden ? edit.text.length === 0 : edit.text === snippet.text);
+        if (unchanged) {
           delete next[snippet.id];
           changed = true;
         }
@@ -93,12 +99,13 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
   };
 
   const commitSaved = async (snippet: Snippet, edit: RowEdit) => {
-    const problem = validate(edit.trigger, latest.current.filter((item) => item.id !== snippet.id));
+    const nextEdit = locked && snippet.hidden ? { ...edit, text: "" } : edit;
+    const problem = validate(nextEdit.trigger, latest.current.filter((item) => item.id !== snippet.id));
     if (problem) {
-      setEdits((current) => ({ ...current, [snippet.id]: { ...edit, error: problem } }));
+      setEdits((current) => ({ ...current, [snippet.id]: { ...nextEdit, error: problem } }));
       return;
     }
-    if (edit.trigger === snippet.trigger && edit.text === snippet.text && edit.hidden === snippet.hidden && edit.enabled === snippet.enabled) {
+    if (nextEdit.trigger === snippet.trigger && nextEdit.text === snippet.text && nextEdit.hidden === snippet.hidden && nextEdit.enabled === snippet.enabled) {
       setEdits((current) => {
         if (!current[snippet.id]) {
           return current;
@@ -111,10 +118,11 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
     }
     const nextSnippet: Snippet = {
       id: snippet.id,
-      trigger: edit.trigger.trim(),
-      text: snippet.hidden ? "" : edit.text,
-      enabled: edit.enabled,
-      hidden: snippet.hidden || edit.hidden,
+      trigger: nextEdit.trigger.trim(),
+      text: nextEdit.text,
+      enabled: nextEdit.enabled,
+      hidden: snippet.hidden || nextEdit.hidden,
+      modifiedAt: snippet.modifiedAt,
     };
     try {
       await persist(latest.current.map((item) => (item.id === snippet.id ? nextSnippet : item)));
@@ -126,7 +134,7 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
     } catch (caught) {
       setEdits((current) => ({
         ...current,
-        [snippet.id]: { ...edit, error: caught instanceof Error ? caught.message : "Couldn't save this row." },
+        [snippet.id]: { ...nextEdit, error: caught instanceof Error ? caught.message : "Couldn't save this row." },
       }));
     }
   };
@@ -142,7 +150,10 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
       return;
     }
     try {
-      await persist([...latest.current, { id: "", trigger: draft.trigger.trim(), text: draft.text, enabled: draft.enabled, hidden: draft.hidden }]);
+      await persist([
+        ...latest.current,
+        { id: "", trigger: draft.trigger.trim(), text: draft.text, enabled: draft.enabled, hidden: draft.hidden, modifiedAt: null },
+      ]);
       setDrafts((current) => current.filter((item) => item.key !== draft.key));
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Couldn't save this row.";
@@ -200,6 +211,7 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
               <SortHeader id="snippet-col-text" label="Replacement" sortKey="text" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortHeader id="snippet-col-hidden" label="Hidden" sortKey="hidden" active={sortKey} dir={sortDir} onSort={toggleSort} className="w-20" />
               <SortHeader id="snippet-col-enabled" label="On" sortKey="enabled" active={sortKey} dir={sortDir} onSort={toggleSort} className="w-16" />
+              <SortHeader id="snippet-col-modified" label="Last modified" sortKey="modified" active={sortKey} dir={sortDir} onSort={toggleSort} className="w-44" />
               <th id="snippet-col-actions" className="w-10 border-b border-zinc-800" />
             </tr>
           </thead>
@@ -234,6 +246,7 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
                     );
                   }}
                 />
+                <ModifiedCell id={draft.key} value={null} />
                 <td id={`snippet-delete-cell-${draft.key}`} className="px-1 align-top">
                   <button
                     id={`snippet-delete-${draft.key}`}
@@ -253,21 +266,30 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
               const edit = edits[snippet.id];
               const trigger = edit?.trigger ?? snippet.trigger;
               const hidden = snippet.hidden || (edit?.hidden ?? false);
-              const text = hidden ? "" : (edit?.text ?? snippet.text);
+              const text = hidden ? (edit?.text ?? "") : (edit?.text ?? snippet.text);
               const enabled = edit?.enabled ?? snippet.enabled;
-              const row: RowEdit = { trigger, text: hidden ? (edit?.text ?? "") : text, hidden, enabled, error: edit?.error ?? null };
+              const row: RowEdit = { trigger, text, hidden, enabled, error: edit?.error ?? null };
               return (
                 <tr
                   id={`snippet-row-${domId(snippet.id)}`}
                   key={snippet.id}
                   className="border-b border-zinc-800 hover:bg-zinc-900/80"
-                  onBlur={(event) => leaveRow(event, () => void commitSaved(snippet, row))}
+                  onBlur={(event) =>
+                    leaveRow(event, () => {
+                      if (discardText.current.delete(snippet.id)) {
+                        void commitSaved(snippet, { ...row, text: snippet.text, error: null });
+                        return;
+                      }
+                      void commitSaved(snippet, row);
+                    })
+                  }
                 >
                   <RowFields
                     id={domId(snippet.id)}
                     trigger={trigger}
                     text={text}
                     hidden={hidden}
+                    replaceHidden={snippet.hidden && !locked}
                     enabled={enabled}
                     error={row.error}
                     expanded={expandedId === snippet.id}
@@ -286,6 +308,27 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
                         void commitSaved(snippet, next);
                       }
                     }}
+                    onCancel={() => {
+                      discardText.current.add(snippet.id);
+                      setEdits((current) => {
+                        const edit = current[snippet.id];
+                        if (!edit) {
+                          return current;
+                        }
+                        const next = { ...current };
+                        const reverted = { ...edit, text: snippet.hidden ? "" : snippet.text, error: null };
+                        if (
+                          reverted.trigger === snippet.trigger &&
+                          reverted.hidden === snippet.hidden &&
+                          reverted.enabled === snippet.enabled
+                        ) {
+                          delete next[snippet.id];
+                        } else {
+                          next[snippet.id] = reverted;
+                        }
+                        return next;
+                      });
+                    }}
                     onTriggerBlur={(value) => {
                       const problem = duplicateTrigger(value, occupiedTriggers(snippets, edits, drafts, snippet.id));
                       setEdits((current) => ({
@@ -298,6 +341,7 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
                       }));
                     }}
                   />
+                  <ModifiedCell id={domId(snippet.id)} value={snippet.modifiedAt} />
                   <td id={`snippet-delete-cell-${domId(snippet.id)}`} className="px-1 align-top">
                     <button
                       id={`snippet-delete-${domId(snippet.id)}`}
@@ -316,7 +360,7 @@ export function SnippetTable({ snippets, busy, locked, onSave, onDraftChange }: 
             })}
             {shown.length === 0 && drafts.length === 0 ? (
               <tr id="snippet-table-empty">
-                <td id="snippet-table-empty-cell" colSpan={5} className="px-3 py-8 text-sm text-zinc-500">
+                <td id="snippet-table-empty-cell" colSpan={6} className="px-3 py-8 text-sm text-zinc-500">
                   {snippets.length === 0 ? "No snippets yet. Add a row to start." : "No snippets match this search."}
                 </td>
               </tr>
@@ -372,6 +416,7 @@ function RowFields({
   trigger,
   text,
   hidden,
+  replaceHidden = false,
   enabled,
   error,
   expanded,
@@ -379,12 +424,14 @@ function RowFields({
   locked,
   onExpand,
   onChange,
+  onCancel,
   onTriggerBlur,
 }: {
   id: string;
   trigger: string;
   text: string;
   hidden: boolean;
+  replaceHidden?: boolean;
   enabled: boolean;
   error: string | null;
   expanded: boolean;
@@ -392,8 +439,12 @@ function RowFields({
   locked: boolean;
   onExpand: () => void;
   onChange: (patch: Partial<Pick<RowEdit, "trigger" | "text" | "hidden" | "enabled">>) => void;
+  onCancel?: () => void;
   onTriggerBlur: (trigger: string) => void;
 }) {
+  const [textFocused, setTextFocused] = useState(false);
+  const masked = hidden && !replaceHidden;
+  const tall = !masked && (replaceHidden ? textFocused : expanded);
   return (
     <>
       <td id={`snippet-trigger-cell-${id}`} className="px-2 py-1 align-top">
@@ -419,21 +470,36 @@ function RowFields({
       <td id={`snippet-text-cell-${id}`} className="px-2 py-1 align-top">
         <textarea
           id={`snippet-text-${id}`}
-          value={hidden ? "" : text}
-          disabled={disabled || hidden}
-          readOnly={hidden}
-          rows={expanded && !hidden ? 3 : 1}
+          value={masked ? "" : text}
+          disabled={disabled || masked}
+          readOnly={masked}
+          rows={tall ? 3 : 1}
           spellCheck={false}
           autoComplete="off"
-          placeholder={hidden ? (locked ? "Locked" : "Hidden") : ""}
+          placeholder={hidden ? (replaceHidden ? "Type to replace" : locked ? "Locked" : "Hidden") : ""}
           title={
             hidden
-              ? locked
-                ? "Enter the PIN to paste this snippet."
-                : "Hidden. Delete this row and add it again to change the replacement."
+              ? replaceHidden
+                ? "Type a new replacement. It stays hidden."
+                : locked
+                  ? "Enter the PIN to paste this snippet."
+                  : "Hidden. Delete this row and add it again to change the replacement."
               : text
           }
-          onFocus={onExpand}
+          onFocus={() => {
+            setTextFocused(true);
+            onExpand();
+          }}
+          onBlur={() => setTextFocused(false)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !onCancel) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+            event.currentTarget.blur();
+          }}
           onChange={(event) => onChange({ text: event.target.value })}
           className="w-full resize-none rounded border border-transparent bg-transparent px-1 py-1 text-sm text-zinc-200 outline-none focus:border-sky-500 focus:bg-zinc-950 disabled:opacity-50"
         />
@@ -449,7 +515,9 @@ function RowFields({
             hidden
               ? locked
                 ? "Enter the PIN to paste this snippet."
-                : "Delete this row and add it again to change the replacement."
+                : replaceHidden
+                  ? "Type a new replacement to overwrite the hidden text."
+                  : "Delete this row and add it again to change the replacement."
               : locked
                 ? "Enter the PIN before hiding a replacement."
                 : "Hide the replacement in this app"
@@ -477,6 +545,38 @@ function RowFields({
   );
 }
 
+function ModifiedCell({ id, value }: { id: string; value: number | null }) {
+  const label = modifiedLabel(value);
+  return (
+    <td id={`snippet-modified-cell-${id}`} className="whitespace-nowrap px-2 pt-2 align-top text-xs text-zinc-400">
+      {label ? (
+        <time id={`snippet-modified-${id}`} dateTime={new Date(value ?? 0).toISOString()} title={label}>
+          {label}
+        </time>
+      ) : (
+        <span id={`snippet-modified-${id}`} />
+      )}
+    </td>
+  );
+}
+
+function modifiedLabel(value: number | null) {
+  if (value == null || !Number.isFinite(value) || value <= 0) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 function filterAndSort(snippets: readonly Snippet[], query: string, sortKey: SortKey, sortDir: SortDir) {
   const needle = query.trim().toLowerCase();
   const filtered = snippets.filter((snippet) => {
@@ -492,6 +592,9 @@ function filterAndSort(snippets: readonly Snippet[], query: string, sortKey: Sor
     }
     if (sortKey === "hidden") {
       return (Number(left.hidden) - Number(right.hidden)) * direction;
+    }
+    if (sortKey === "modified") {
+      return ((left.modifiedAt ?? 0) - (right.modifiedAt ?? 0)) * direction;
     }
     const leftValue = sortKey === "trigger" ? left.trigger : left.hidden ? "" : left.text;
     const rightValue = sortKey === "trigger" ? right.trigger : right.hidden ? "" : right.text;

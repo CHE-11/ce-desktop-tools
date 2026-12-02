@@ -4,6 +4,8 @@ export type Snippet = {
   text: string;
   enabled: boolean;
   hidden: boolean;
+  /** Unix milliseconds. Null when an older file has no date yet. */
+  modifiedAt: number | null;
 };
 
 /** What the Windows keyboard hook has been doing. Holds no keys. Times are Unix milliseconds. */
