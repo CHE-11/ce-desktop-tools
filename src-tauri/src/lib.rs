@@ -904,7 +904,7 @@ async fn startup_apps_list() -> Result<Vec<startup_apps::StartupItem>, String> {
 }
 
 #[tauri::command]
-async fn startup_apps_set_enabled(id: String, enabled: bool) -> Result<(), String> {
+async fn startup_apps_set_enabled(id: String, enabled: bool) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || startup_apps::set_enabled(&id, enabled))
         .await
         .map_err(|error| error.to_string())?

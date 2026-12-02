@@ -172,6 +172,8 @@ fn parked_subkey(hive: Hive, wow32: bool, kind: RunKind) -> String {
 }
 
 const SERVICE_BACKUP_KEY: &str = "Software\\ce-desktop-tools\\StartupApps\\Services";
+const SERVICES_KEY: &str = "SYSTEM\\CurrentControlSet\\Services";
+const RESTART_NOTE: &str = "This service belongs to a packaged app, so Windows' service manager won't change it directly. The start type was saved in the service's registry settings instead and takes effect after you restart Windows.";
 const APPROVED_ROOT: &str =
     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved";
 const WINLOGON_KEY: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
@@ -538,9 +540,21 @@ fn is_microsoft(publisher: &str) -> bool {
     publisher.to_ascii_lowercase().contains("microsoft")
 }
 
+const PROTECTED: &str =
+    "Windows protects this entry, so even an administrator can't change it here. Turn it off in the program's own settings, or uninstall the program.";
+
+/// Access denied means different things depending on whether this app is elevated.
+fn denied_message() -> String {
+    if crate::storage::is_admin() {
+        PROTECTED.into()
+    } else {
+        ADMIN_NEEDED.into()
+    }
+}
+
 fn io_error(context: &str, error: std::io::Error) -> String {
     if error.raw_os_error() == Some(5) || error.kind() == std::io::ErrorKind::PermissionDenied {
-        ADMIN_NEEDED.into()
+        denied_message()
     } else {
         format!("{context}: {error}")
     }
@@ -550,7 +564,8 @@ pub fn list() -> Result<Vec<StartupItem>, String> {
     imp::list()
 }
 
-pub fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
+/// Returns a note when the change only applies after Windows restarts.
+pub fn set_enabled(id: &str, enabled: bool) -> Result<Option<String>, String> {
     let parsed = ItemId::parse(id).ok_or_else(|| "That startup entry isn't recognised.".to_string())?;
     imp::set_enabled(&parsed, enabled)
 }
@@ -570,7 +585,7 @@ mod imp {
         Err("Startup Apps only works on Windows.".into())
     }
 
-    pub fn set_enabled(_id: &ItemId, _enabled: bool) -> Result<(), String> {
+    pub fn set_enabled(_id: &ItemId, _enabled: bool) -> Result<Option<String>, String> {
         Err("Startup Apps only works on Windows.".into())
     }
 
@@ -1200,7 +1215,7 @@ mod imp {
     fn win_error(context: &str, error: windows::core::Error) -> String {
         use windows::Win32::Foundation::E_ACCESSDENIED;
         if error.code() == E_ACCESSDENIED {
-            ADMIN_NEEDED.into()
+            denied_message()
         } else {
             format!("{context}: {}", error.message())
         }
@@ -1280,6 +1295,14 @@ mod imp {
             .map(|dll| resolve_program(&expand_env(&dll)))
     }
 
+    /// The start type and delayed flag Windows will use at the next boot.
+    fn registry_start(name: &str) -> Option<(u32, bool)> {
+        let key = open(Hive::Machine, &format!("{SERVICES_KEY}\\{name}"), false)?;
+        let start = key.get_value::<u32, _>("Start").ok()?;
+        let delayed = key.get_value::<u32, _>("DelayedAutostart").unwrap_or(0) != 0;
+        Some((start, delayed))
+    }
+
     fn service_backups() -> HashMap<String, String> {
         open(Hive::User, SERVICE_BACKUP_KEY, false)
             .map(|key| {
@@ -1346,15 +1369,22 @@ mod imp {
                     continue;
                 }
                 let backup = backups.get(&name.to_lowercase());
-                let (enabled, trigger) = if config.start_type == SERVICE_AUTO_START.0 {
-                    let label = if delayed_start(&service) {
-                        "At startup, delayed"
-                    } else {
-                        "At startup"
+                let next_boot = registry_start(&name);
+                let pending = next_boot.is_some_and(|(start, _)| start != config.start_type);
+                let start_type = match next_boot {
+                    Some((start, _)) if pending => start,
+                    _ => config.start_type,
+                };
+                let after_restart = if pending { ", after restart" } else { "" };
+                let (enabled, trigger) = if start_type == SERVICE_AUTO_START.0 {
+                    let delayed = match next_boot {
+                        Some((_, delayed)) if pending => delayed,
+                        _ => delayed_start(&service),
                     };
-                    (true, label.to_string())
-                } else if config.start_type == SERVICE_DEMAND_START.0 && backup.is_some() {
-                    (false, "Manual, was automatic".to_string())
+                    let label = if delayed { "At startup, delayed" } else { "At startup" };
+                    (true, format!("{label}{after_restart}"))
+                } else if start_type == SERVICE_DEMAND_START.0 && backup.is_some() {
+                    (false, format!("Manual{after_restart}, was automatic"))
                 } else {
                     continue;
                 };
@@ -1392,7 +1422,14 @@ mod imp {
         }
     }
 
-    pub fn set_enabled(id: &ItemId, enabled: bool) -> Result<(), String> {
+    pub fn set_enabled(id: &ItemId, enabled: bool) -> Result<Option<String>, String> {
+        if let ItemId::Service { name } = id {
+            return set_service(name, enabled);
+        }
+        set_entry(id, enabled).map(|()| None)
+    }
+
+    fn set_entry(id: &ItemId, enabled: bool) -> Result<(), String> {
         match id {
             ItemId::Registry {
                 hive,
@@ -1411,7 +1448,7 @@ mod imp {
                 write_approved(hive, &format!("{APPROVED_ROOT}\\StartupFolder"), file, enabled)
             }
             ItemId::Task { path } => crate::processes::with_com(|| set_task(path, enabled))?,
-            ItemId::Service { name } => set_service(name, enabled),
+            ItemId::Service { name } => set_service(name, enabled).map(|_| ()),
             ItemId::Winlogon { .. } => Err(
                 "Winlogon entries can't be switched off here. Changing Shell or Userinit can stop Windows from signing in."
                     .into(),
@@ -1561,22 +1598,69 @@ mod imp {
             .map_err(|error| win_error("Couldn't change the task", error))
     }
 
-    fn set_service(name: &str, enabled: bool) -> Result<(), String> {
+    /// Packaged (MSIX) services only grant SERVICE_CHANGE_CONFIG to the
+    /// package's own service SID, so the service manager refuses even an
+    /// administrator. Their registry key still lets administrators write, and
+    /// Windows reads the start type from it at boot.
+    fn set_service(name: &str, enabled: bool) -> Result<Option<String>, String> {
+        use windows::Win32::Foundation::E_ACCESSDENIED;
+        use windows::Win32::System::Services::SERVICE_QUERY_CONFIG;
+
+        let backups = open_for_write(Hive::User, SERVICE_BACKUP_KEY, false)?;
+        let manager = open_manager()?;
+        let delayed = if enabled {
+            backups
+                .get_value::<String, _>(name)
+                .is_ok_and(|value| value == "delayed")
+        } else {
+            registry_start(name).is_some_and(|(_, delayed)| delayed)
+                || open_service(&manager, name, SERVICE_QUERY_CONFIG).is_ok_and(|service| delayed_start(&service))
+        };
+        let note = match change_through_manager(&manager, name, enabled, delayed) {
+            Ok(()) => None,
+            Err(error) if error.code() == E_ACCESSDENIED && crate::storage::is_admin() => {
+                change_through_registry(name, enabled, delayed)?;
+                Some(RESTART_NOTE.to_string())
+            }
+            Err(error) => return Err(win_error("Couldn't change the service", error)),
+        };
+        if enabled {
+            match backups.delete_value(name) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(io_error("Couldn't clear the saved start type", error));
+                }
+                _ => {}
+            }
+        } else {
+            backups
+                .set_value(name, &if delayed { "delayed" } else { "auto" })
+                .map_err(|error| io_error("Couldn't save the old start type", error))?;
+        }
+        Ok(note)
+    }
+
+    fn change_through_manager(
+        manager: &ScHandle,
+        name: &str,
+        enabled: bool,
+        delayed: bool,
+    ) -> windows::core::Result<()> {
         use windows::Win32::System::Services::{
-            ChangeServiceConfig2W, ChangeServiceConfigW, ENUM_SERVICE_TYPE,
+            ChangeServiceConfig2W, ChangeServiceConfigW, ENUM_SERVICE_TYPE, OpenServiceW,
             SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
             SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DEMAND_START, SERVICE_ERROR,
-            SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_START_TYPE,
+            SERVICE_NO_CHANGE,
         };
-        use windows::core::PCWSTR;
+        use windows::core::{HSTRING, PCWSTR};
 
-        let manager = open_manager()?;
-        let service = open_service(&manager, name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG)?;
-        let change = |start: SERVICE_START_TYPE| unsafe {
+        let service = ScHandle(unsafe {
+            OpenServiceW(manager.0, &HSTRING::from(name), SERVICE_CHANGE_CONFIG)
+        }?);
+        unsafe {
             ChangeServiceConfigW(
                 service.0,
                 ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
-                start,
+                if enabled { SERVICE_AUTO_START } else { SERVICE_DEMAND_START },
                 SERVICE_ERROR(SERVICE_NO_CHANGE),
                 PCWSTR::null(),
                 PCWSTR::null(),
@@ -1586,39 +1670,36 @@ mod imp {
                 PCWSTR::null(),
                 PCWSTR::null(),
             )
-        };
-        let backups = open_for_write(Hive::User, SERVICE_BACKUP_KEY, false)?;
-        if enabled {
-            change(SERVICE_AUTO_START).map_err(|error| win_error("Couldn't change the service", error))?;
-            let was_delayed = backups
-                .get_value::<String, _>(name)
-                .is_ok_and(|value| value == "delayed");
-            if was_delayed {
-                let info = SERVICE_DELAYED_AUTO_START_INFO {
-                    fDelayedAutostart: true.into(),
-                };
-                unsafe {
-                    ChangeServiceConfig2W(
-                        service.0,
-                        SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
-                        Some(std::ptr::from_ref(&info).cast()),
-                    )
-                }
-                .map_err(|error| win_error("Couldn't restore delayed start", error))?;
-            }
-            match backups.delete_value(name) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    Err(io_error("Couldn't clear the saved start type", error))
-                }
-                _ => Ok(()),
-            }
-        } else {
-            let delayed = delayed_start(&service);
-            change(SERVICE_DEMAND_START).map_err(|error| win_error("Couldn't change the service", error))?;
-            backups
-                .set_value(name, &if delayed { "delayed" } else { "auto" })
-                .map_err(|error| io_error("Couldn't save the old start type", error))
+        }?;
+        if enabled && delayed {
+            let info = SERVICE_DELAYED_AUTO_START_INFO {
+                fDelayedAutostart: true.into(),
+            };
+            unsafe {
+                ChangeServiceConfig2W(
+                    service.0,
+                    SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+                    Some(std::ptr::from_ref(&info).cast()),
+                )
+            }?;
         }
+        Ok(())
+    }
+
+    fn change_through_registry(name: &str, enabled: bool, delayed: bool) -> Result<(), String> {
+        const AUTO_START: u32 = 2;
+        const DEMAND_START: u32 = 3;
+
+        let key = root(Hive::Machine)
+            .open_subkey_with_flags(format!("{SERVICES_KEY}\\{name}"), KEY_SET_VALUE | KEY_WOW64_64KEY)
+            .map_err(|error| io_error("Couldn't open the service's registry key", error))?;
+        key.set_value("Start", &if enabled { AUTO_START } else { DEMAND_START })
+            .map_err(|error| io_error("Couldn't change the service's start type", error))?;
+        if enabled && delayed {
+            key.set_value("DelayedAutostart", &1u32)
+                .map_err(|error| io_error("Couldn't restore delayed start", error))?;
+        }
+        Ok(())
     }
 }
 

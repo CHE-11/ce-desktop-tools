@@ -247,8 +247,16 @@ export function StartupApps() {
     setPending((current) => new Set(current).add(item.id));
     setItems((current) => current.map((each) => (each.id === item.id ? { ...each, enabled } : each)));
     try {
-      await startupAppsSetEnabled(item.id, enabled);
-      report(`${item.name} will ${enabled ? "start" : "no longer start"} automatically.`);
+      const note = await startupAppsSetEnabled(item.id, enabled);
+      const outcome = `${item.name} will ${enabled ? "start" : "no longer start"} automatically.`;
+      report(note ? `${outcome} ${note}` : outcome);
+      if (note) {
+        setItems((current) =>
+          current.map((each) =>
+            each.id === item.id ? { ...each, trigger: enabled ? "At startup, after restart" : "Manual, after restart, was automatic" } : each,
+          ),
+        );
+      }
     } catch (caught) {
       setItems((current) => current.map((each) => (each.id === item.id ? { ...each, enabled: !enabled } : each)));
       report(messageOf(caught), true);
