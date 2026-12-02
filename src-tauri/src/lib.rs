@@ -406,6 +406,17 @@ async fn unlock_vault(
 }
 
 #[tauri::command]
+async fn unlock_vault_and_send(
+    expansion: tauri::State<'_, Expansion>,
+    pin: String,
+) -> Result<ExpansionState, String> {
+    let expansion = expansion.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || expansion.unlock_and_send(pin))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn lock_vault(expansion: tauri::State<'_, Expansion>) -> ExpansionState {
     expansion.lock()
 }
@@ -1106,6 +1117,7 @@ pub fn run() {
             create_vault_pin,
             change_vault_pin,
             unlock_vault,
+            unlock_vault_and_send,
             lock_vault,
             clipboard_state,
             clipboard_delete,

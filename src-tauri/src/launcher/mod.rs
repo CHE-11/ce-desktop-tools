@@ -741,20 +741,49 @@ fn launcher_is_foreground(app: &AppHandle) -> bool {
 }
 
 pub fn show(app: &AppHandle) {
+    forget_pending_unlock(app);
+    present(app, "launcher-show", ());
+}
+
+/// Opens the launcher as a PIN prompt for a locked snippet typed in another app.
+pub fn show_unlock(app: &AppHandle, trigger: &str) -> bool {
+    present(
+        app,
+        "launcher-unlock",
+        LauncherUnlockRequest {
+            trigger: trigger.to_string(),
+        },
+    )
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherUnlockRequest {
+    pub trigger: String,
+}
+
+fn present<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) -> bool {
     if ensure_window(app).is_err() {
-        return;
+        return false;
     }
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
-        return;
+        return false;
     };
     place(&window);
     VISIBLE.store(true, Ordering::SeqCst);
-    let _ = app.emit_to(WINDOW_LABEL, "launcher-show", ());
+    let _ = app.emit_to(WINDOW_LABEL, event, payload);
     let _ = window.show();
     let _ = window.set_always_on_top(true);
     crate::force_foreground(&window);
     raise_above(&window);
     let _ = window.set_focus();
+    true
+}
+
+fn forget_pending_unlock(app: &AppHandle) {
+    if let Some(expansion) = app.try_state::<crate::expansion::Expansion>() {
+        expansion.forget_pending_unlock();
+    }
 }
 
 /// Puts the launcher above the main window, including when that window is already on top.
@@ -787,6 +816,7 @@ fn raise_above(window: &tauri::WebviewWindow) {
 }
 
 pub fn hide(app: &AppHandle) {
+    forget_pending_unlock(app);
     VISIBLE.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         let _ = window.hide();

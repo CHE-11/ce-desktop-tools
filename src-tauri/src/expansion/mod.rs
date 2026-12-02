@@ -452,6 +452,32 @@ impl Expansion {
         }
     }
 
+    /// Unlock from the launcher's PIN prompt, close it, and type the locked snippet that opened it.
+    pub fn unlock_and_send(&self, pin: String) -> Result<ExpansionState, String> {
+        let state = self.unlock(pin)?;
+        let pending = self.inner.hook.take_pending();
+        let text = pending.as_ref().and_then(|pending| {
+            self.inner.snippets.read().ok().and_then(|snippets| {
+                snippets
+                    .iter()
+                    .find(|snippet| snippet.enabled && snippet.trigger == pending.hit.trigger)
+                    .map(|snippet| snippet.text.clone())
+            })
+        });
+        if let Some(pending) = pending.as_ref() {
+            hook::return_focus(pending.window);
+        }
+        crate::launcher::hide(&self.inner.app);
+        if let (Some(pending), Some(text)) = (pending, text) {
+            self.inner.hook.deliver(pending, text);
+        }
+        Ok(state)
+    }
+
+    pub fn forget_pending_unlock(&self) {
+        self.inner.hook.forget_pending();
+    }
+
     pub fn change_pin(&self, current: String, next: String) -> Result<ExpansionState, String> {
         crypto::check_pin(&current)?;
         crypto::check_pin(&next)?;

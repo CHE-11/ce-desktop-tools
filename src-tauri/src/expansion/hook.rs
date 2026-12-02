@@ -31,8 +31,22 @@ struct InjectJob {
     text: String,
     ending: Option<char>,
     timed: bool,
-    /// Delete the trigger, then open the window so the vault can be unlocked.
-    unlock: bool,
+    /// Delete the trigger, then ask for the PIN so the vault can be unlocked.
+    unlock: Option<LockedHit>,
+    /// Bring this window back to the front first. Nothing is typed if it does not come back.
+    focus: Option<isize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LockedHit {
+    pub trigger: String,
+    pub ending: Option<char>,
+}
+
+/// A locked trigger waiting for the PIN, and the window it was typed in.
+pub struct PendingSecret {
+    pub hit: LockedHit,
+    pub window: isize,
 }
 
 pub struct HookState {
@@ -55,6 +69,7 @@ pub struct HookState {
     /// after the callback has returned, so `SendInput` is never nested inside it.
     queued: Mutex<Vec<InjectJob>>,
     inject_tx: Mutex<Option<Sender<InjectJob>>>,
+    pending: Mutex<Option<PendingSecret>>,
     /// Ctrl, Alt, Shift, and Win as this hook saw them go down and up. A key-up
     /// on the secure desktop never arrives, so `GetAsyncKeyState` alone can
     /// report a modifier as held until it is pressed again.
@@ -113,6 +128,7 @@ impl HookState {
             swapping: AtomicBool::new(false),
             queued: Mutex::new(Vec::new()),
             inject_tx: Mutex::new(None),
+            pending: Mutex::new(None),
             modifiers: AtomicU16::new(0),
             last_hook_key_ms: AtomicU64::new(0),
             last_raw_key_ms: AtomicU64::new(0),
@@ -170,10 +186,15 @@ impl HookState {
         }
     }
 
-    pub fn prompt_unlock(&self) {
+    pub fn prompt_unlock(&self, hit: LockedHit) {
         let Some(app) = self.app.lock().ok().and_then(|slot| slot.clone()) else {
             return;
         };
+        let trigger = hit.trigger.clone();
+        self.set_pending(Some(PendingSecret {
+            hit,
+            window: foreground_window(),
+        }));
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis() as u64)
@@ -183,10 +204,51 @@ impl HookState {
             return;
         }
         self.last_notice.store(now, Ordering::Relaxed);
+        if crate::launcher::show_unlock(&app, &trigger) {
+            return;
+        }
         // Show first so the pin field is focused in a window that is already open,
         // including one that was only sitting in the tray.
         crate::show_main(&app);
         let _ = app.emit("expansion-unlock-request", ());
+    }
+
+    fn set_pending(&self, next: Option<PendingSecret>) {
+        match self.pending.lock() {
+            Ok(mut slot) => *slot = next,
+            Err(poisoned) => *poisoned.into_inner() = next,
+        }
+    }
+
+    pub fn take_pending(&self) -> Option<PendingSecret> {
+        match self.pending.lock() {
+            Ok(mut slot) => slot.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        }
+    }
+
+    pub fn forget_pending(&self) {
+        self.set_pending(None);
+    }
+
+    /// Types an unlocked replacement into the window its trigger was typed in.
+    pub fn deliver(&self, pending: PendingSecret, text: String) -> bool {
+        let tx = match self.inject_tx.lock() {
+            Ok(slot) => slot.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        let Some(tx) = tx else {
+            return false;
+        };
+        tx.send(InjectJob {
+            backspaces: 0,
+            text,
+            ending: pending.hit.ending,
+            timed: false,
+            unlock: None,
+            focus: Some(pending.window),
+        })
+        .is_ok()
     }
 
     pub fn replace_snippets(&self, snippets: Vec<Snippet>) {
@@ -426,6 +488,11 @@ fn watch(state: Arc<HookState>) {
 #[cfg(windows)]
 fn inject_loop(state: Arc<HookState>, jobs: mpsc::Receiver<InjectJob>) {
     while let Ok(job) = jobs.recv() {
+        if let Some(window) = job.focus {
+            if !bring_back(window) {
+                continue;
+            }
+        }
         let mut text = if job.timed {
             crate::date_expand::render_now(&job.text)
         } else {
@@ -435,13 +502,64 @@ fn inject_loop(state: Arc<HookState>, jobs: mpsc::Receiver<InjectJob>) {
             text.push(ch);
         }
         inject(job.backspaces, &text);
-        if job.unlock {
+        if let Some(hit) = job.unlock {
             // The backspaces are still in the other app's queue. Opening now would
             // take focus first and delete the trigger in this window instead.
             std::thread::sleep(Duration::from_millis(60));
-            state.prompt_unlock();
+            state.prompt_unlock(hit);
         }
     }
+}
+
+#[cfg(windows)]
+fn foreground_window() -> isize {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+}
+
+#[cfg(not(windows))]
+fn foreground_window() -> isize {
+    0
+}
+
+/// Asks for `window` to come to the front. Only works while this process owns the foreground.
+#[cfg(windows)]
+pub fn return_focus(window: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
+    let target = HWND(window as *mut core::ffi::c_void);
+    if window == 0 || !unsafe { IsWindow(Some(target)) }.as_bool() {
+        return;
+    }
+    let _ = unsafe { SetForegroundWindow(target) };
+}
+
+#[cfg(not(windows))]
+pub fn return_focus(_window: isize) {}
+
+/// A hidden replacement must not land in whatever window happens to be in front.
+#[cfg(windows)]
+fn bring_back(window: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetForegroundWindow, IsWindow, SetForegroundWindow,
+    };
+    let target = HWND(window as *mut core::ffi::c_void);
+    if window == 0 || !unsafe { IsWindow(Some(target)) }.as_bool() {
+        return false;
+    }
+    for _ in 0..20 {
+        let foreground = unsafe { GetForegroundWindow() };
+        if !foreground.0.is_null()
+            && (foreground == target || unsafe { GetAncestor(foreground, GA_ROOT) } == target)
+        {
+            // The app restores its own caret focus after activation.
+            std::thread::sleep(Duration::from_millis(80));
+            return true;
+        }
+        let _ = unsafe { SetForegroundWindow(target) };
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    false
 }
 
 /// A live hook is replaced on a slow timer. A missing hook, or one Windows
@@ -889,7 +1007,11 @@ fn schedule_unlock(state: &HookState, hit: &ExpansionHit) -> bool {
             text: String::new(),
             ending: None,
             timed: false,
-            unlock: true,
+            unlock: Some(LockedHit {
+                trigger: hit.trigger.clone(),
+                ending: hit.ending,
+            }),
+            focus: None,
         },
     )
 }
@@ -903,7 +1025,8 @@ fn schedule(state: &HookState, hit: &ExpansionHit) -> bool {
             text: hit.text.clone(),
             ending: hit.ending,
             timed: hit.timed,
-            unlock: false,
+            unlock: None,
+            focus: None,
         },
     )
 }

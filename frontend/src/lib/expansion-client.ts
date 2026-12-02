@@ -25,6 +25,10 @@ export function unlockVault(pin: string) {
   return invoke<ExpansionState>("unlock_vault", { pin });
 }
 
+export function unlockVaultAndSend(pin: string) {
+  return invoke<ExpansionState>("unlock_vault_and_send", { pin });
+}
+
 export function lockVault() {
   return invoke<ExpansionState>("lock_vault");
 }

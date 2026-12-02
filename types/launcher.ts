@@ -14,6 +14,10 @@ export type LauncherState = {
   appCount: number;
 };
 
+export type LauncherUnlockRequest = {
+  trigger: string;
+};
+
 export type LauncherSave = {
   enabled: boolean;
   hotkey: string;

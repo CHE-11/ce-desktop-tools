@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { CalcResult } from "../../../../../types/calculator";
-import type { LauncherResult } from "../../../../../types/launcher";
+import type { LauncherResult, LauncherUnlockRequest } from "../../../../../types/launcher";
 import { calculatorEval } from "../../../lib/calculator-client";
 import {
   displayOf,
@@ -27,6 +27,7 @@ import { cn } from "../../../lib/cn";
 import { launcherHide, launcherHideIfOutside, launcherQuery, launcherRun } from "../../../lib/launcher-client";
 import { messageOf } from "../../../lib/message";
 import { Button } from "../../Button";
+import { LauncherUnlock } from "./LauncherUnlock";
 
 const ICONS: Record<string, LucideIcon> = {
   calculator: Calculator,
@@ -104,7 +105,9 @@ export function LauncherWindow() {
   const [active, setActive] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [preview, setPreview] = useState<LivePreview | null>(null);
+  const [unlock, setUnlock] = useState<(LauncherUnlockRequest & { nonce: number }) | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pinRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
   const sequence = useRef(0);
   const previewSeq = useRef(0);
@@ -143,16 +146,29 @@ export function LauncherWindow() {
   useEffect(() => {
     document.title = "Launcher";
     void search("");
-    const subscription = listen("launcher-show", () => {
-      setQuery("");
-      setMessage(null);
-      setTapeError(null);
-      void search("");
-      void reload();
-      requestAnimationFrame(() => inputRef.current?.focus());
-    });
+    const subscriptions = [
+      listen("launcher-show", () => {
+        setUnlock(null);
+        setQuery("");
+        setMessage(null);
+        setTapeError(null);
+        void search("");
+        void reload();
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }),
+      listen<LauncherUnlockRequest>("launcher-unlock", (event) => {
+        setUnlock({ ...event.payload, nonce: Date.now() });
+        setQuery("");
+        setMessage(null);
+        setTapeError(null);
+      }),
+    ];
     return () => {
-      void subscription.then((stop) => stop());
+      void Promise.all(subscriptions).then((unlisten) => {
+        for (const stop of unlisten) {
+          stop();
+        }
+      });
     };
   }, [search, reload, setTapeError]);
 
@@ -161,7 +177,7 @@ export function LauncherWindow() {
     void getCurrentWindow()
       .onFocusChanged(({ payload: focused }) => {
         if (focused) {
-          inputRef.current?.focus();
+          (pinRef.current ?? inputRef.current)?.focus();
         } else {
           void launcherHideIfOutside();
         }
@@ -403,108 +419,122 @@ export function LauncherWindow() {
         id="launcher-panel"
         className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
       >
-        <div id="launcher-search" className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
-          <Search id="launcher-search-icon" className="size-5 shrink-0 text-zinc-500" aria-hidden="true" />
-          <label id="launcher-input-label" htmlFor="launcher-input" className="sr-only">
-            Search apps, tools, and actions
-          </label>
-          <input
-            id="launcher-input"
-            ref={inputRef}
-            autoFocus
-            value={query}
-            spellCheck={false}
-            autoCapitalize="off"
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setMessage(null);
-              setTapeError(null);
+        {unlock ? (
+          <LauncherUnlock
+            key={unlock.nonce}
+            trigger={unlock.trigger}
+            inputRef={pinRef}
+            onDone={() => setUnlock(null)}
+            onCancel={() => {
+              setUnlock(null);
+              void launcherHide();
             }}
-            onKeyDown={onKeyDown}
-            placeholder="Search apps, calculate, convert units, kill a process"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="launcher-results"
-            aria-activedescendant={rows[selected] ? `launcher-result-${selected}` : undefined}
-            className="h-9 min-w-0 flex-1 bg-transparent text-lg text-zinc-100 outline-none placeholder:text-zinc-500"
           />
-        </div>
-        {banner ? (
-          <p id="launcher-message" className="border-b border-zinc-800 bg-zinc-950/60 px-4 py-2 text-sm text-zinc-200">
-            {banner}
-          </p>
-        ) : null}
-        <div id="launcher-results" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          {expression === "" && lines.length > 0 ? (
-            <p id="launcher-recent-label" className="px-3 pt-1.5 pb-1 text-[11px] tracking-wide text-zinc-500 uppercase">
-              Recent calculations
-            </p>
-          ) : null}
-          {rows.length === 0 ? (
-            <p id="launcher-empty" className="px-3 py-8 text-center text-sm text-zinc-500">
-              No matches
-            </p>
-          ) : (
-            rows.map((row, index) => {
-              const isSelected = index === selected;
-              return (
-                <div
-                  id={`launcher-result-${index}`}
-                  key={rowKey(row, index)}
-                  ref={(node) => {
-                    itemRefs.current[index] = node;
-                  }}
-                  role="option"
-                  aria-selected={isSelected}
-                  onMouseMove={() => setActive(index)}
-                  onMouseDown={row.kind === "result" ? undefined : keepInput}
-                  onClick={() => void activate(row, index)}
-                  className={cn(
-                    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left",
-                    isSelected ? "row-selected" : "hover:bg-zinc-800",
-                    (row.kind === "result" && row.result.kind === "info") ||
-                      (row.kind === "preview" && row.result && !row.result.ok)
-                      ? "cursor-default"
-                      : "cursor-pointer",
-                  )}
-                >
-                  {row.kind === "preview" ? (
-                    <PreviewBody row={row} copiedId={copiedId} onCopy={() => void copyAnswer(row, index)} />
-                  ) : null}
-                  {row.kind === "tape" ? (
-                    <TapeBody
-                      line={row.line}
-                      copiedId={copiedId}
-                      onInsert={() => insertTapeRef(row.line.id)}
-                      onCopy={() => void copyAnswer(row, index)}
-                      onDelete={() => void remove(row.line.id)}
-                    />
-                  ) : null}
-                  {row.kind === "result" ? <ResultBody result={row.result} index={index} /> : null}
-                </div>
-              );
-            })
-          )}
-        </div>
-        <footer id="launcher-footer" className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2 text-xs text-zinc-500">
-          {calculating ? (
-            <>
-              <span id="launcher-footer-enter">Enter copies and closes</span>
-              <span id="launcher-footer-ctrl-enter">Ctrl+Enter saves the line</span>
-            </>
-          ) : (
-            <span id="launcher-footer-enter">Enter runs</span>
-          )}
-          {showTape ? <span id="launcher-footer-ref">Enter on #n inserts it</span> : null}
-          <span id="launcher-footer-copy">{calculating ? "Ctrl+C copies" : "Ctrl+C copies an answer"}</span>
-          <span id="launcher-footer-escape">Esc closes</span>
-          {showTape && lines.length > 0 ? (
-            <Button id="launcher-tape-clear" variant="ghost" size="xs" onMouseDown={keepInput} onClick={() => clear()}>
-              <span id="launcher-tape-clear-label">Clear</span>
-            </Button>
-          ) : null}
-
-        </footer>
+        ) : (
+          <>
+            <div id="launcher-search" className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
+              <Search id="launcher-search-icon" className="size-5 shrink-0 text-zinc-500" aria-hidden="true" />
+              <label id="launcher-input-label" htmlFor="launcher-input" className="sr-only">
+                Search apps, tools, and actions
+              </label>
+              <input
+                id="launcher-input"
+                ref={inputRef}
+                autoFocus
+                value={query}
+                spellCheck={false}
+                autoCapitalize="off"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setMessage(null);
+                  setTapeError(null);
+                }}
+                onKeyDown={onKeyDown}
+                placeholder="Search apps, calculate, convert units, kill a process"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="launcher-results"
+                aria-activedescendant={rows[selected] ? `launcher-result-${selected}` : undefined}
+                className="h-9 min-w-0 flex-1 bg-transparent text-lg text-zinc-100 outline-none placeholder:text-zinc-500"
+              />
+            </div>
+            {banner ? (
+              <p id="launcher-message" className="border-b border-zinc-800 bg-zinc-950/60 px-4 py-2 text-sm text-zinc-200">
+                {banner}
+              </p>
+            ) : null}
+            <div id="launcher-results" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-1.5">
+              {expression === "" && lines.length > 0 ? (
+                <p id="launcher-recent-label" className="px-3 pt-1.5 pb-1 text-[11px] tracking-wide text-zinc-500 uppercase">
+                  Recent calculations
+                </p>
+              ) : null}
+              {rows.length === 0 ? (
+                <p id="launcher-empty" className="px-3 py-8 text-center text-sm text-zinc-500">
+                  No matches
+                </p>
+              ) : (
+                rows.map((row, index) => {
+                  const isSelected = index === selected;
+                  return (
+                    <div
+                      id={`launcher-result-${index}`}
+                      key={rowKey(row, index)}
+                      ref={(node) => {
+                        itemRefs.current[index] = node;
+                      }}
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseMove={() => setActive(index)}
+                      onMouseDown={row.kind === "result" ? undefined : keepInput}
+                      onClick={() => void activate(row, index)}
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left",
+                        isSelected ? "row-selected" : "hover:bg-zinc-800",
+                        (row.kind === "result" && row.result.kind === "info") ||
+                          (row.kind === "preview" && row.result && !row.result.ok)
+                          ? "cursor-default"
+                          : "cursor-pointer",
+                      )}
+                    >
+                      {row.kind === "preview" ? (
+                        <PreviewBody row={row} copiedId={copiedId} onCopy={() => void copyAnswer(row, index)} />
+                      ) : null}
+                      {row.kind === "tape" ? (
+                        <TapeBody
+                          line={row.line}
+                          copiedId={copiedId}
+                          onInsert={() => insertTapeRef(row.line.id)}
+                          onCopy={() => void copyAnswer(row, index)}
+                          onDelete={() => void remove(row.line.id)}
+                        />
+                      ) : null}
+                      {row.kind === "result" ? <ResultBody result={row.result} index={index} /> : null}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <footer id="launcher-footer" className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2 text-xs text-zinc-500">
+              {calculating ? (
+                <>
+                  <span id="launcher-footer-enter">Enter copies and closes</span>
+                  <span id="launcher-footer-ctrl-enter">Ctrl+Enter saves the line</span>
+                </>
+              ) : (
+                <span id="launcher-footer-enter">Enter runs</span>
+              )}
+              {showTape ? <span id="launcher-footer-ref">Enter on #n inserts it</span> : null}
+              <span id="launcher-footer-copy">{calculating ? "Ctrl+C copies" : "Ctrl+C copies an answer"}</span>
+              <span id="launcher-footer-escape">Esc closes</span>
+              {showTape && lines.length > 0 ? (
+                <Button id="launcher-tape-clear" variant="ghost" size="xs" onMouseDown={keepInput} onClick={() => clear()}>
+                  <span id="launcher-tape-clear-label">Clear</span>
+                </Button>
+              ) : null}
+            </footer>
+          </>
+        )}
       </div>
     </div>
   );
