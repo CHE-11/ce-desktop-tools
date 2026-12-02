@@ -21,9 +21,11 @@ import { Pantherbar } from "./components/Modules/Pantherbar/Pantherbar";
 import { AlwaysOnTop } from "./components/Modules/AlwaysOnTop/AlwaysOnTop";
 import { FolderRules } from "./components/Modules/FolderRules/FolderRules";
 import { Processes } from "./components/Modules/Processes/Processes";
+import { StartupApps } from "./components/Modules/StartupApps/StartupApps";
 import { StorageOptimizer } from "./components/Modules/StorageOptimizer/StorageOptimizer";
 import { AppCalls } from "./components/Modules/AppCalls/AppCalls";
 import { FileTools } from "./components/Modules/FileTools/FileTools";
+import { DeepSearch } from "./components/Modules/DeepSearch/DeepSearch";
 import { AddToDesktop } from "./components/Modules/AddToDesktop/AddToDesktop";
 import { FileAssociations } from "./components/Modules/FileAssociations/FileAssociations";
 import { TerminalTool } from "./components/Modules/Terminal/Terminal";
@@ -359,9 +361,13 @@ export function HomePage() {
           {tool === "present" ? <Present /> : null}
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {tool === "processes" ? <Processes /> : null}
+          {tool === "startup-apps" ? <StartupApps /> : null}
           {tool === "storage" ? <StorageOptimizer /> : null}
           {tool === "network-explorer" ? <AppCalls /> : null}
           {tool === "file-tools" ? <FileTools /> : null}
+          <div id="deep-search-panel" className={tool === "deep-search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+            <DeepSearch />
+          </div>
           {tool === "add-to-desktop" ? <AddToDesktop /> : null}
           {tool === "file-associations" ? <FileAssociations onOpenSettings={() => setSettingsOpen(true)} /> : null}
           <div id="terminal-panel" className={tool === "terminal" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>

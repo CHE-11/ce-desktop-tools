@@ -6,6 +6,7 @@ mod ascii;
 mod clipboard;
 mod color_picker;
 mod date_expand;
+mod deep_search;
 mod desktop_app_details;
 mod desktop_apps;
 mod dev_feedback;
@@ -29,6 +30,7 @@ mod rename;
 mod screen_capture;
 mod screen_ruler;
 mod startup;
+mod startup_apps;
 mod stay_awake;
 mod storage;
 mod taskbar;
@@ -895,6 +897,27 @@ async fn file_lockers(path: String) -> Result<Vec<processes::FileLocker>, String
 }
 
 #[tauri::command]
+async fn startup_apps_list() -> Result<Vec<startup_apps::StartupItem>, String> {
+    tauri::async_runtime::spawn_blocking(startup_apps::list)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn startup_apps_set_enabled(id: String, enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || startup_apps::set_enabled(&id, enabled))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn startup_apps_remove(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || startup_apps::remove(&id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn app_calls() -> Result<app_calls::AppCallsSnapshot, String> {
     tauri::async_runtime::spawn_blocking(app_calls::snapshot)
         .await
@@ -1038,6 +1061,7 @@ pub fn run() {
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(storage::Storage::default());
+            app.manage(deep_search::DeepSearch::default());
             if let Ok(settings) = app_settings::app_settings(app.handle()) {
                 if let Err(error) = startup::sync_run_at_startup(settings.run_at_startup) {
                     eprintln!("ce-desktop-tools startup setting was not applied: {error}");
@@ -1168,7 +1192,13 @@ pub fn run() {
             process_kill,
             port_owners,
             file_lockers,
+            startup_apps_list,
+            startup_apps_set_enabled,
+            startup_apps_remove,
             app_calls,
+            deep_search::deep_search_start,
+            deep_search::deep_search_cancel,
+            deep_search::deep_search_open,
             storage::commands::storage_drives,
             storage::commands::storage_is_admin,
             storage::commands::storage_relaunch_admin,
@@ -1258,6 +1288,9 @@ pub fn run() {
                 always_on_top::unpin_all();
                 record::abandon();
                 present::shutdown();
+                if let Some(search) = app.try_state::<deep_search::DeepSearch>() {
+                    search.cancel();
+                }
                 let _ = stay_awake::set(app, false);
                 #[cfg(debug_assertions)]
                 dev_feedback::clear_port_file();

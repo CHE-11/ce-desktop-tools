@@ -159,6 +159,11 @@ const TOOLS: &[Entry] = &[
         keywords: "task manager kill port lock",
     },
     Entry {
+        id: "startup-apps",
+        title: "Startup Apps",
+        keywords: "autostart boot logon sign-in run scheduled tasks services startup programs",
+    },
+    Entry {
         id: "storage",
         title: "Storage Optimizer",
         keywords: "disk space cleanup junk duplicates large files uninstall caches wipe delete permanently build folders cleaner",
@@ -172,6 +177,11 @@ const TOOLS: &[Entry] = &[
         id: "file-tools",
         title: "File Tools",
         keywords: "pdf image cad convert",
+    },
+    Entry {
+        id: "deep-search",
+        title: "Deep Search",
+        keywords: "find grep file contents folder drive search word",
     },
     Entry {
         id: "add-to-desktop",

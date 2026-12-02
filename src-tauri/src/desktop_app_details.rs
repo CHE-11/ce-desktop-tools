@@ -734,7 +734,7 @@ fn wide_text(buffer: &[u16]) -> String {
 }
 
 #[cfg(windows)]
-fn read_file_version(path: &Path) -> (Option<String>, Option<String>) {
+pub(crate) fn read_file_version(path: &Path) -> (Option<String>, Option<String>) {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
 

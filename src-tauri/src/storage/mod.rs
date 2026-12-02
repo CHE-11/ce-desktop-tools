@@ -150,6 +150,26 @@ pub fn normalize_drive(text: &str) -> Result<String, String> {
     }
 }
 
+/// Roots Deep Search can walk, like `C:\`.
+pub(crate) fn drive_roots() -> Vec<std::path::PathBuf> {
+    drives::list()
+        .into_iter()
+        .map(|drive| std::path::PathBuf::from(format!("{}\\", drive.letter)))
+        .collect()
+}
+
+pub(crate) fn drive_root(drive: &str) -> Result<std::path::PathBuf, String> {
+    let letter = normalize_drive(drive)?;
+    drive_roots()
+        .into_iter()
+        .find(|path| {
+            path.to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with(&letter.to_ascii_uppercase())
+        })
+        .ok_or_else(|| format!("{letter} is not a drive on this computer."))
+}
+
 fn drive_of(path: &str) -> Option<String> {
     let bytes = path.as_bytes();
     (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
