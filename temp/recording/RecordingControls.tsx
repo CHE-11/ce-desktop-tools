@@ -204,6 +204,7 @@ export function RecordingControls() {
                   className={cn(
                     "h-5 rounded px-1.5 text-[9px] leading-none whitespace-nowrap hover:bg-zinc-800",
                     prefs.cursor === cursor.id && "bg-zinc-700 text-white",
+                    cursor.id === "system" && "mr-[10px]",
                   )}
                   onClick={() => savePrefs({ ...prefs, cursor: cursor.id })}
                 >

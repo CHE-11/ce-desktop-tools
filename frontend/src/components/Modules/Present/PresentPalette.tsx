@@ -114,13 +114,14 @@ export function PresentPalette() {
     void pending.then(setState).catch(() => undefined);
   };
   const toolbarScale = toolbarScaleOf(state.toolbarScale);
+  const cursors = PRESENT_CURSORS.filter((cursor) => cursor.id === "off").concat(PRESENT_CURSORS.filter((cursor) => cursor.id !== "off"));
 
   return (
     <div id="present-controls" className="flex h-full items-center justify-center bg-transparent">
       <div id="present-controls-bar" className="flex flex-col items-center gap-1" style={{ zoom: toolbarScale }}>
         {state.tool === "spotlight" || state.tool === "cursor" ? (
           <div id="present-controls-cursors" className="flex items-center gap-0.5 rounded-full bg-zinc-950/95 px-1.5 py-1 text-zinc-100 shadow-lg ring-1 ring-white/10">
-            {PRESENT_CURSORS.map((cursor) => {
+            {cursors.map((cursor) => {
               const Icon = CURSOR_ICONS[cursor.id];
               const selected = state.cursor === cursor.id;
               return (
@@ -131,7 +132,11 @@ export function PresentPalette() {
                   aria-label={cursor.label}
                   aria-pressed={selected}
                   title={cursor.label}
-                  className={cn("inline-flex size-6 items-center justify-center rounded-full hover:bg-zinc-800", selected && "bg-zinc-700")}
+                  className={cn(
+                    "inline-flex size-6 items-center justify-center rounded-full hover:bg-zinc-800",
+                    selected && "bg-zinc-700",
+                    cursor.id === "off" && "mr-[10px]",
+                  )}
                   onClick={() => run(setPresentCursor(cursor.id))}
                 >
                   <Icon id={`present-controls-cursor-${cursor.id}-icon`} className="size-3" aria-hidden />
