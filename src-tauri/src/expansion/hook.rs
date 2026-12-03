@@ -40,12 +40,10 @@ struct InjectJob {
 #[derive(Clone, Debug)]
 pub struct LockedHit {
     pub trigger: String,
-    pub ending: Option<char>,
 }
 
-/// A locked trigger waiting for the PIN, and the window it was typed in.
+/// The window a locked trigger was typed in, kept until the PIN prompt closes.
 pub struct PendingSecret {
-    pub hit: LockedHit,
     pub window: isize,
 }
 
@@ -192,7 +190,6 @@ impl HookState {
         };
         let trigger = hit.trigger.clone();
         self.set_pending(Some(PendingSecret {
-            hit,
             window: foreground_window(),
         }));
         let now = SystemTime::now()
@@ -220,35 +217,15 @@ impl HookState {
         }
     }
 
-    pub fn take_pending(&self) -> Option<PendingSecret> {
+    pub fn pending_window(&self) -> Option<isize> {
         match self.pending.lock() {
-            Ok(mut slot) => slot.take(),
-            Err(poisoned) => poisoned.into_inner().take(),
+            Ok(slot) => slot.as_ref().map(|pending| pending.window),
+            Err(poisoned) => poisoned.into_inner().as_ref().map(|pending| pending.window),
         }
     }
 
     pub fn forget_pending(&self) {
         self.set_pending(None);
-    }
-
-    /// Types an unlocked replacement into the window its trigger was typed in.
-    pub fn deliver(&self, pending: PendingSecret, text: String) -> bool {
-        let tx = match self.inject_tx.lock() {
-            Ok(slot) => slot.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        };
-        let Some(tx) = tx else {
-            return false;
-        };
-        tx.send(InjectJob {
-            backspaces: 0,
-            text,
-            ending: pending.hit.ending,
-            timed: false,
-            unlock: None,
-            focus: Some(pending.window),
-        })
-        .is_ok()
     }
 
     pub fn replace_snippets(&self, snippets: Vec<Snippet>) {
@@ -1009,7 +986,6 @@ fn schedule_unlock(state: &HookState, hit: &ExpansionHit) -> bool {
             timed: false,
             unlock: Some(LockedHit {
                 trigger: hit.trigger.clone(),
-                ending: hit.ending,
             }),
             focus: None,
         },

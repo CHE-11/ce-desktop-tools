@@ -95,11 +95,11 @@ export function LauncherUnlock({ trigger, inputRef, onDone, onCancel }: Launcher
           <span id="launcher-unlock-title-copy">is a hidden snippet.</span>
         </p>
         <p id="launcher-unlock-copy" className="max-w-sm text-xs leading-5 text-zinc-500">
-          Unlock the vault and the replacement is typed where you left off.
+          Unlock the vault, then type the trigger again to expand it.
         </p>
       </div>
       <footer id="launcher-unlock-footer" className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2 text-xs text-zinc-500">
-        <span id="launcher-unlock-footer-enter">{busy ? "Checking…" : "Enter unlocks and sends"}</span>
+        <span id="launcher-unlock-footer-enter">{busy ? "Checking…" : "Enter unlocks"}</span>
         <span id="launcher-unlock-footer-escape">Esc cancels</span>
       </footer>
     </form>

@@ -443,6 +443,7 @@ impl Expansion {
                     self.set_key(Some(key));
                     self.remember(&vault, raw, snippets, None, false, false);
                 }
+                self.forget_pending_unlock();
                 Ok(self.view())
             }
             Err(error) => {
@@ -452,25 +453,14 @@ impl Expansion {
         }
     }
 
-    /// Unlock from the launcher's PIN prompt, close it, and type the locked snippet that opened it.
+    /// Unlock from the launcher's PIN prompt and close it. The snippet that opened the prompt stays untyped.
     pub fn unlock_and_send(&self, pin: String) -> Result<ExpansionState, String> {
+        let window = self.inner.hook.pending_window();
         let state = self.unlock(pin)?;
-        let pending = self.inner.hook.take_pending();
-        let text = pending.as_ref().and_then(|pending| {
-            self.inner.snippets.read().ok().and_then(|snippets| {
-                snippets
-                    .iter()
-                    .find(|snippet| snippet.enabled && snippet.trigger == pending.hit.trigger)
-                    .map(|snippet| snippet.text.clone())
-            })
-        });
-        if let Some(pending) = pending.as_ref() {
-            hook::return_focus(pending.window);
+        if let Some(window) = window {
+            hook::return_focus(window);
         }
         crate::launcher::hide(&self.inner.app);
-        if let (Some(pending), Some(text)) = (pending, text) {
-            self.inner.hook.deliver(pending, text);
-        }
         Ok(state)
     }
 
