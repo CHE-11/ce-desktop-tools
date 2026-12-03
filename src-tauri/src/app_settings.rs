@@ -214,6 +214,8 @@ struct PortableFile {
     present: crate::present::PresentFile,
     #[serde(default)]
     storage: crate::storage::StorageFile,
+    #[serde(default)]
+    deep_search: crate::deep_search::DeepSearchFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -319,6 +321,7 @@ impl Default for PortableFile {
             record: crate::record::RecordFile::default(),
             present: crate::present::PresentFile::default(),
             storage: crate::storage::StorageFile::default(),
+            deep_search: crate::deep_search::DeepSearchFile::default(),
         }
     }
 }
@@ -673,6 +676,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("storage")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        deep_search: settings
+            .get("deepSearch")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -705,6 +712,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("record", json!(file.record));
     store.set("present", json!(file.present));
     store.set("storage", json!(file.storage));
+    store.set("deepSearch", json!(file.deep_search));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -869,6 +877,7 @@ impl PortableFile {
         self.record.normalize();
         self.present.normalize();
         self.storage.normalize();
+        self.deep_search.normalize();
     }
 }
 
@@ -1008,6 +1017,24 @@ pub fn read_local_value(app: &AppHandle, key: &str) -> Option<JsonValue> {
 
 pub fn write_machine_value(app: &AppHandle, key: &str, value: JsonValue) -> Result<(), String> {
     with_settings_lock(|| write_local_value(app, key, value))
+}
+
+pub fn load_deep_search(app: &AppHandle) -> Result<crate::deep_search::DeepSearchFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.deep_search;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_deep_search(
+    app: &AppHandle,
+    mut next: crate::deep_search::DeepSearchFile,
+) -> Result<crate::deep_search::DeepSearchFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.deep_search = next)?;
+    Ok(saved)
 }
 
 pub fn load_terminal(app: &AppHandle) -> Result<TerminalSettings, String> {
@@ -1342,6 +1369,8 @@ mod tests {
         assert!(!loaded.clip_cleaner.enabled);
         assert!(loaded.clip_cleaner.rules.is_empty());
         assert!(loaded.storage.exclude.is_empty());
+        assert!(loaded.deep_search.ignore.is_empty());
+        assert!(loaded.deep_search.show_ignore);
         assert!(
             loaded
                 .color_picker
@@ -1369,6 +1398,8 @@ mod tests {
         next.run_at_startup = true;
         next.vault_lock_minutes = 45;
         next.storage.exclude = "node_modules/\r\n*.iso".into();
+        next.deep_search.ignore = "node_modules/\r\n*.log".into();
+        next.deep_search.show_ignore = true;
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1396,6 +1427,9 @@ mod tests {
         assert!(raw.contains("\"clipCleaner\""));
         assert!(raw.contains("\"storage\""));
         assert_eq!(saved.storage.exclude, "node_modules/\n*.iso");
+        assert!(raw.contains("\"deepSearch\""));
+        assert_eq!(saved.deep_search.ignore, "node_modules/\n*.log");
+        assert!(saved.deep_search.show_ignore);
         assert!(saved.clip_cleaner.enabled);
         assert_eq!(saved.clip_cleaner.rules.len(), 1);
         assert_eq!(saved.clip_cleaner.rules[0].find, "\\s+$");

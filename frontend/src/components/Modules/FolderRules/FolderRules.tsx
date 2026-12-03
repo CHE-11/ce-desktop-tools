@@ -503,7 +503,7 @@ type RuleEditorProps = {
 
 function RuleEditor({ rule, first, last, onChange, onMove, onRemove, onBrowse }: RuleEditorProps) {
   const [extensions, setExtensions] = useState(rule.match.extensions.join(", "));
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const base = `folder-rules-rule-${rule.id}`;
 
   useEffect(() => {

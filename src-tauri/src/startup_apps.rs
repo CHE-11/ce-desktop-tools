@@ -73,8 +73,7 @@ impl StartupItem {
     }
 }
 
-const ADMIN_NEEDED: &str =
-    "Windows needs administrator rights to change this entry. Restart the app as administrator and try again.";
+const ADMIN_NEEDED: &str = "Windows needs administrator rights to change this entry. Restart the app as administrator and try again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hive {
@@ -135,7 +134,9 @@ impl RunKind {
         match self {
             RunKind::Run => "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
             RunKind::RunOnce => "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
-            RunKind::Policy => "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\Run",
+            RunKind::Policy => {
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\Run"
+            }
         }
     }
 }
@@ -185,7 +186,11 @@ fn view_tag(wow32: bool) -> &'static str {
 
 /// Which StartupApproved list Task Manager keeps for a Run key.
 fn approved_subkey(hive: Hive, wow32: bool) -> String {
-    let list = if hive == Hive::Machine && wow32 { "Run32" } else { "Run" };
+    let list = if hive == Hive::Machine && wow32 {
+        "Run32"
+    } else {
+        "Run"
+    };
     format!("{APPROVED_ROOT}\\{list}")
 }
 
@@ -226,7 +231,12 @@ impl ItemId {
                 wow32,
                 kind,
                 name,
-            } => format!("reg:{}:{}:{}:{name}", hive.tag(), view_tag(*wow32), kind.tag()),
+            } => format!(
+                "reg:{}:{}:{}:{name}",
+                hive.tag(),
+                view_tag(*wow32),
+                kind.tag()
+            ),
             ItemId::Folder { common, file } => {
                 format!("folder:{}:{file}", if *common { "common" } else { "user" })
             }
@@ -425,7 +435,9 @@ fn program_stem(program: &str) -> String {
         .next()
         .unwrap_or(program)
         .to_ascii_lowercase();
-    name.strip_suffix(".exe").map(str::to_string).unwrap_or(name)
+    name.strip_suffix(".exe")
+        .map(str::to_string)
+        .unwrap_or(name)
 }
 
 /// The command a launcher program runs, so the list shows the real program
@@ -540,8 +552,7 @@ fn is_microsoft(publisher: &str) -> bool {
     publisher.to_ascii_lowercase().contains("microsoft")
 }
 
-const PROTECTED: &str =
-    "Windows protects this entry, so even an administrator can't change it here. Turn it off in the program's own settings, or uninstall the program.";
+const PROTECTED: &str = "Windows protects this entry, so even an administrator can't change it here. Turn it off in the program's own settings, or uninstall the program.";
 
 /// Access denied means different things depending on whether this app is elevated.
 fn denied_message() -> String {
@@ -566,14 +577,16 @@ pub fn list() -> Result<Vec<StartupItem>, String> {
 
 /// Returns a note when the change only applies after Windows restarts.
 pub fn set_enabled(id: &str, enabled: bool) -> Result<Option<String>, String> {
-    let parsed = ItemId::parse(id).ok_or_else(|| "That startup entry isn't recognised.".to_string())?;
+    let parsed =
+        ItemId::parse(id).ok_or_else(|| "That startup entry isn't recognised.".to_string())?;
     imp::set_enabled(&parsed, enabled)
 }
 
 /// Deletes the entry itself, for programs that were uninstalled but left their
 /// startup entry behind.
 pub fn remove(id: &str) -> Result<(), String> {
-    let parsed = ItemId::parse(id).ok_or_else(|| "That startup entry isn't recognised.".to_string())?;
+    let parsed =
+        ItemId::parse(id).ok_or_else(|| "That startup entry isn't recognised.".to_string())?;
     imp::remove(&parsed)
 }
 
@@ -615,7 +628,11 @@ mod imp {
     }
 
     fn view_flag(wow32: bool) -> u32 {
-        if wow32 { KEY_WOW64_32KEY } else { KEY_WOW64_64KEY }
+        if wow32 {
+            KEY_WOW64_32KEY
+        } else {
+            KEY_WOW64_64KEY
+        }
     }
 
     fn open(hive: Hive, path: &str, wow32: bool) -> Option<RegKey> {
@@ -718,7 +735,9 @@ mod imp {
                         .and_then(|list| list.get_raw_value(&name).ok())
                         .is_none_or(|value| approved_enabled(&value.bytes));
                     seen.insert(name.to_lowercase());
-                    items.push(run_item(hive, wow32, kind, name, command, &location, enabled));
+                    items.push(run_item(
+                        hive, wow32, kind, name, command, &location, enabled,
+                    ));
                 }
             }
             if kind != RunKind::Run
@@ -754,9 +773,18 @@ mod imp {
         } else {
             Source::Run
         };
-        let display = if name.is_empty() { "(Default)".to_string() } else { name };
-        let mut item = StartupItem::new(id.encode(), display, command, source, location.to_string());
-        item.scope = if hive == Hive::Machine { Scope::Machine } else { Scope::User };
+        let display = if name.is_empty() {
+            "(Default)".to_string()
+        } else {
+            name
+        };
+        let mut item =
+            StartupItem::new(id.encode(), display, command, source, location.to_string());
+        item.scope = if hive == Hive::Machine {
+            Scope::Machine
+        } else {
+            Scope::User
+        };
         item.needs_admin = hive == Hive::Machine;
         item.enabled = enabled;
         item.in_task_manager = kind == RunKind::Run;
@@ -780,11 +808,18 @@ mod imp {
 
     fn startup_folder(common: bool) -> Option<PathBuf> {
         use windows::Win32::UI::Shell::{FOLDERID_CommonStartup, FOLDERID_Startup};
-        known_folder(if common { &FOLDERID_CommonStartup } else { &FOLDERID_Startup })
+        known_folder(if common {
+            &FOLDERID_CommonStartup
+        } else {
+            &FOLDERID_Startup
+        })
     }
 
     fn wide_text(buffer: &[u16]) -> String {
-        let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+        let end = buffer
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(buffer.len());
         String::from_utf16_lossy(&buffer[..end]).trim().to_string()
     }
 
@@ -908,7 +943,11 @@ mod imp {
                         Source::Winlogon,
                         format!("{}\\{WINLOGON_KEY}\\{value}", hive.label()),
                     );
-                    item.scope = if hive == Hive::Machine { Scope::Machine } else { Scope::User };
+                    item.scope = if hive == Hive::Machine {
+                        Scope::Machine
+                    } else {
+                        Scope::User
+                    };
                     item.can_toggle = false;
                     item.needs_admin = hive == Hive::Machine;
                     item.trigger = "At sign-in".into();
@@ -935,7 +974,9 @@ mod imp {
                     continue;
                 }
                 let installed = component.get_value::<u32, _>("IsInstalled").unwrap_or(1);
-                let version = component.get_value::<String, _>("Version").unwrap_or_default();
+                let version = component
+                    .get_value::<String, _>("Version")
+                    .unwrap_or_default();
                 let user_path = if wow32 {
                     ACTIVE_SETUP_KEY.replacen("Software\\", "Software\\WOW6432Node\\", 1)
                 } else {
@@ -1009,7 +1050,9 @@ mod imp {
     fn current_user() -> (String, String) {
         (
             std::env::var("USERNAME").unwrap_or_default().to_lowercase(),
-            std::env::var("USERDOMAIN").unwrap_or_default().to_lowercase(),
+            std::env::var("USERDOMAIN")
+                .unwrap_or_default()
+                .to_lowercase(),
         )
     }
 
@@ -1171,8 +1214,8 @@ mod imp {
         if !author.starts_with('$') && !author.starts_with('@') {
             item.publisher = author.trim().to_string();
         }
-        item.is_microsoft = task_path.to_ascii_lowercase().starts_with("\\microsoft\\")
-            || is_microsoft(&author);
+        item.is_microsoft =
+            task_path.to_ascii_lowercase().starts_with("\\microsoft\\") || is_microsoft(&author);
         Some(item)
     }
 
@@ -1381,7 +1424,11 @@ mod imp {
                         Some((_, delayed)) if pending => delayed,
                         _ => delayed_start(&service),
                     };
-                    let label = if delayed { "At startup, delayed" } else { "At startup" };
+                    let label = if delayed {
+                        "At startup, delayed"
+                    } else {
+                        "At startup"
+                    };
                     (true, format!("{label}{after_restart}"))
                 } else if start_type == SERVICE_DEMAND_START.0 && backup.is_some() {
                     (false, format!("Manual{after_restart}, was automatic"))
@@ -1396,7 +1443,11 @@ mod imp {
                     path = dll;
                 }
                 let id = ItemId::Service { name: name.clone() };
-                let shown = if display.is_empty() { name.clone() } else { display };
+                let shown = if display.is_empty() {
+                    name.clone()
+                } else {
+                    display
+                };
                 let mut item = StartupItem::new(
                     id.encode(),
                     shown,
@@ -1514,7 +1565,8 @@ mod imp {
 
     /// Deletes a value. A value that is already gone counts as deleted.
     fn delete_value(hive: Hive, subkey: &str, wow32: bool, name: &str) -> Result<(), String> {
-        let key = match root(hive).open_subkey_with_flags(subkey, KEY_SET_VALUE | view_flag(wow32)) {
+        let key = match root(hive).open_subkey_with_flags(subkey, KEY_SET_VALUE | view_flag(wow32))
+        {
             Ok(key) => key,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(io_error("Couldn't open the registry key", error)),
@@ -1547,7 +1599,8 @@ mod imp {
         const DELETE: u32 = 0x0001_0000;
         let manager = open_manager()?;
         let service = open_service(&manager, name, DELETE)?;
-        unsafe { DeleteService(service.0) }.map_err(|error| win_error("Couldn't delete the service", error))?;
+        unsafe { DeleteService(service.0) }
+            .map_err(|error| win_error("Couldn't delete the service", error))?;
         let _ = delete_value(Hive::User, SERVICE_BACKUP_KEY, false, name);
         Ok(())
     }
@@ -1563,7 +1616,13 @@ mod imp {
     }
 
     /// Moves a value between its Run key and this app's parking key.
-    fn park_value(hive: Hive, wow32: bool, kind: RunKind, name: &str, enabled: bool) -> Result<(), String> {
+    fn park_value(
+        hive: Hive,
+        wow32: bool,
+        kind: RunKind,
+        name: &str,
+        enabled: bool,
+    ) -> Result<(), String> {
         let parked_path = parked_subkey(hive, wow32, kind);
         let (from, to) = if enabled {
             (
@@ -1614,7 +1673,8 @@ mod imp {
                 .is_ok_and(|value| value == "delayed")
         } else {
             registry_start(name).is_some_and(|(_, delayed)| delayed)
-                || open_service(&manager, name, SERVICE_QUERY_CONFIG).is_ok_and(|service| delayed_start(&service))
+                || open_service(&manager, name, SERVICE_QUERY_CONFIG)
+                    .is_ok_and(|service| delayed_start(&service))
         };
         let note = match change_through_manager(&manager, name, enabled, delayed) {
             Ok(()) => None,
@@ -1660,7 +1720,11 @@ mod imp {
             ChangeServiceConfigW(
                 service.0,
                 ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
-                if enabled { SERVICE_AUTO_START } else { SERVICE_DEMAND_START },
+                if enabled {
+                    SERVICE_AUTO_START
+                } else {
+                    SERVICE_DEMAND_START
+                },
                 SERVICE_ERROR(SERVICE_NO_CHANGE),
                 PCWSTR::null(),
                 PCWSTR::null(),
@@ -1691,7 +1755,10 @@ mod imp {
         const DEMAND_START: u32 = 3;
 
         let key = root(Hive::Machine)
-            .open_subkey_with_flags(format!("{SERVICES_KEY}\\{name}"), KEY_SET_VALUE | KEY_WOW64_64KEY)
+            .open_subkey_with_flags(
+                format!("{SERVICES_KEY}\\{name}"),
+                KEY_SET_VALUE | KEY_WOW64_64KEY,
+            )
             .map_err(|error| io_error("Couldn't open the service's registry key", error))?;
         key.set_value("Start", &if enabled { AUTO_START } else { DEMAND_START })
             .map_err(|error| io_error("Couldn't change the service's start type", error))?;
@@ -1715,12 +1782,21 @@ mod tests {
         );
         assert_eq!(
             split_command("C:\\Program Files\\App\\app.exe /background"),
-            ("C:\\Program Files\\App\\app.exe".into(), "/background".into())
+            (
+                "C:\\Program Files\\App\\app.exe".into(),
+                "/background".into()
+            )
         );
-        assert_eq!(split_command("notepad file.txt"), ("notepad".into(), "file.txt".into()));
+        assert_eq!(
+            split_command("notepad file.txt"),
+            ("notepad".into(), "file.txt".into())
+        );
         assert_eq!(
             split_command("C:\\Windows\\system32\\shell32.dll,Control_RunDLL"),
-            ("C:\\Windows\\system32\\shell32.dll".into(), "Control_RunDLL".into())
+            (
+                "C:\\Windows\\system32\\shell32.dll".into(),
+                "Control_RunDLL".into()
+            )
         );
     }
 
@@ -1731,11 +1807,17 @@ mod tests {
             Some("C:\\Program Files\\x\\y.dll".into())
         );
         assert_eq!(
-            inner_command("C:\\Windows\\System32\\cmd.exe", "/d /c start \"\" C:\\tools\\a.exe"),
+            inner_command(
+                "C:\\Windows\\System32\\cmd.exe",
+                "/d /c start \"\" C:\\tools\\a.exe"
+            ),
             Some("start \"\" C:\\tools\\a.exe".into())
         );
         assert_eq!(
-            inner_command("powershell.exe", "-NoProfile -File \"C:\\My Scripts\\go.ps1\" -x"),
+            inner_command(
+                "powershell.exe",
+                "-NoProfile -File \"C:\\My Scripts\\go.ps1\" -x"
+            ),
             Some("\"C:\\My Scripts\\go.ps1\"".into())
         );
         assert_eq!(
@@ -1751,7 +1833,8 @@ mod tests {
 
     #[test]
     fn expands_known_variables_only() {
-        let lookup = |name: &str| (name == "APPDATA").then(|| "C:\\Users\\me\\AppData\\Roaming".to_string());
+        let lookup =
+            |name: &str| (name == "APPDATA").then(|| "C:\\Users\\me\\AppData\\Roaming".to_string());
         assert_eq!(
             expand_env_with("%APPDATA%\\app.exe %MISSING% 50%", lookup),
             "C:\\Users\\me\\AppData\\Roaming\\app.exe %MISSING% 50%"
@@ -1796,7 +1879,9 @@ mod tests {
             ItemId::Task {
                 path: "\\Vendor\\Updater".into(),
             },
-            ItemId::Service { name: "VendorSvc".into() },
+            ItemId::Service {
+                name: "VendorSvc".into(),
+            },
             ItemId::Winlogon {
                 hive: Hive::User,
                 value: "Shell".into(),
@@ -1819,7 +1904,13 @@ mod tests {
             run_key_label(Hive::Machine, true, RunKind::Run),
             "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"
         );
-        assert_eq!(approved_subkey(Hive::Machine, true), format!("{APPROVED_ROOT}\\Run32"));
-        assert_eq!(approved_subkey(Hive::User, false), format!("{APPROVED_ROOT}\\Run"));
+        assert_eq!(
+            approved_subkey(Hive::Machine, true),
+            format!("{APPROVED_ROOT}\\Run32")
+        );
+        assert_eq!(
+            approved_subkey(Hive::User, false),
+            format!("{APPROVED_ROOT}\\Run")
+        );
     }
 }

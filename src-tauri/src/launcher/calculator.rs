@@ -536,8 +536,8 @@ fn number_as_quantity(amount: f64, labeled: &Value) -> Result<Value, String> {
     else {
         return Err("Can't use that unit.".into());
     };
-    let base = amount_in_symbol(amount, symbol)
-        .ok_or_else(|| format!("Unknown unit \"{symbol}\"."))?;
+    let base =
+        amount_in_symbol(amount, symbol).ok_or_else(|| format!("Unknown unit \"{symbol}\"."))?;
     Ok(Value::Quantity {
         base,
         dimension: dimension.clone(),

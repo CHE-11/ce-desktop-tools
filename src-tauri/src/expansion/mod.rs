@@ -1359,15 +1359,16 @@ mod tests {
         assert_eq!(replaced[0].text, "next");
         assert!(replaced[0].hidden);
 
-        let still_hidden = keep_hidden_text(
-            &existing,
-            vec![snippet_row("id", ";pin", "next", false)],
-        );
+        let still_hidden =
+            keep_hidden_text(&existing, vec![snippet_row("id", ";pin", "next", false)]);
         assert_eq!(still_hidden[0].text, "next");
         assert!(still_hidden[0].hidden);
 
         let plain = vec![snippet_row("id", ";sig", "thanks", false)];
-        let edited = keep_hidden_text(&plain, vec![snippet_row("id", ";sig", "thanks again", false)]);
+        let edited = keep_hidden_text(
+            &plain,
+            vec![snippet_row("id", ";sig", "thanks again", false)],
+        );
         assert_eq!(edited[0].text, "thanks again");
         assert!(!edited[0].hidden);
     }
@@ -1431,7 +1432,11 @@ mod tests {
         assert_eq!(unknown[0].modified_at, None);
 
         let hidden = vec![snippet_at("a", ";pin", "secret", true, Some(10))];
-        let replaced = stamp_modified(&hidden, vec![snippet_at("a", ";pin", "next", true, None)], 99);
+        let replaced = stamp_modified(
+            &hidden,
+            vec![snippet_at("a", ";pin", "next", true, None)],
+            99,
+        );
         assert_eq!(replaced[0].modified_at, Some(99));
         let kept = stamp_modified(
             &hidden,

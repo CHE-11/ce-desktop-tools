@@ -1,14 +1,24 @@
-import { File, Folder, FolderSearch, Loader2, Square } from "lucide-react";
+import { Ban, File, Folder, FolderSearch, Loader2, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DeepSearchDone, DeepSearchHit } from "../../../../../types/deep-search";
-import type { DriveInfo } from "../../../../../types/storage";
+import type { DeepSearchDone, DeepSearchHit, DeepSearchSettings } from "../../../../../types/deep-search";
+import type { DriveInfo, RuleProblem } from "../../../../../types/storage";
 import { revealPath } from "../../../lib/app-client";
 import { cn } from "../../../lib/cn";
-import { deepSearchCancel, deepSearchOpen, deepSearchStart, onDeepSearchDone, onDeepSearchProgress } from "../../../lib/deep-search-client";
+import {
+  deepSearchCancel,
+  deepSearchCheckIgnore,
+  deepSearchOpen,
+  deepSearchSettings,
+  deepSearchSettingsSave,
+  deepSearchStart,
+  onDeepSearchDone,
+  onDeepSearchProgress,
+} from "../../../lib/deep-search-client";
 import { messageOf } from "../../../lib/message";
 import { storageDrives } from "../../../lib/storage-client";
 import { Button } from "../../Button";
-import { canSearch, folderParts, gitPath, parseSearch, searchWords, splitHighlights, type SearchChip } from "./query";
+import { IgnorePanel, countIgnoreLines } from "./IgnorePanel";
+import { canSearch, folderParts, gitPath, ignoreInSearch, parseSearch, searchWords, splitHighlights } from "./query";
 
 const FIELD =
   "h-8 rounded-md border border-zinc-500 bg-zinc-950 px-2 text-sm text-zinc-100 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400";
@@ -31,6 +41,7 @@ export function DeepSearch() {
   const [drive, setDrive] = useState("all");
   const [fileName, setFileName] = useState(true);
   const [folderName, setFolderName] = useState(true);
+  const [filePath, setFilePath] = useState(true);
   const [fileText, setFileText] = useState(true);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const [hits, setHits] = useState<DeepSearchHit[]>([]);
@@ -42,15 +53,75 @@ export function DeepSearch() {
   const [stopping, setStopping] = useState(false);
   const [done, setDone] = useState<DeepSearchDone | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ignore, setIgnore] = useState("");
+  const [showIgnore, setShowIgnore] = useState(true);
+  const [ignoreProblems, setIgnoreProblems] = useState<RuleProblem[]>([]);
   const active = useRef(0);
   const buffer = useRef(new Map<number, Live>());
   const starting = useRef(false);
+  const savedIgnore = useRef<DeepSearchSettings | null>(null);
 
   const chips = useMemo(() => parseSearch(query), [query]);
   const words = useMemo(() => searchWords(chips), [chips]);
-  const kindsOn = fileName || folderName || fileText;
-  const ready = canSearch(chips) && (words.length === 0 || kindsOn);
+  const kindsOn = fileName || folderName || filePath || fileText;
+  const queryHasIgnore = useMemo(() => ignoreInSearch(query), [query]);
+  const ready = !queryHasIgnore && canSearch(chips) && (words.length === 0 || kindsOn);
   const folders = useMemo(() => folderParts(chips), [chips]);
+  const ignoreCount = useMemo(() => countIgnoreLines(ignore), [ignore]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void deepSearchSettings()
+      .then((saved) => {
+        if (cancelled) {
+          return;
+        }
+        savedIgnore.current = saved;
+        setIgnore(saved.ignore);
+        setShowIgnore(saved.showIgnore);
+      })
+      .catch((caught) => {
+        if (!cancelled) {
+          setNotice(messageOf(caught));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const saved = savedIgnore.current;
+    if (!saved || (saved.ignore === ignore && saved.showIgnore === showIgnore)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const next = { ignore, showIgnore };
+      void deepSearchSettingsSave(next)
+        .then((stored) => {
+          savedIgnore.current = stored;
+        })
+        .catch((caught) => setNotice(messageOf(caught)));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [ignore, showIgnore]);
+
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void deepSearchCheckIgnore(ignore)
+        .then((found) => {
+          if (live) {
+            setIgnoreProblems(found);
+          }
+        })
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [ignore]);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,7 +209,12 @@ export function DeepSearch() {
     const text = query.trim();
     const parsed = parseSearch(text);
     const nextWords = searchWords(parsed);
-    if (!canSearch(parsed) || (nextWords.length > 0 && !fileName && !folderName && !fileText) || starting.current) {
+    if (
+      ignoreInSearch(text) ||
+      !canSearch(parsed) ||
+      (nextWords.length > 0 && !fileName && !folderName && !filePath && !fileText) ||
+      starting.current
+    ) {
       return;
     }
     starting.current = true;
@@ -154,7 +230,7 @@ export function DeepSearch() {
     setCurrent("");
     setNotice(null);
     try {
-      const started = await deepSearchStart(text, drive, { fileName, folderName, fileText });
+      const started = await deepSearchStart(text, drive, { fileName, folderName, filePath, fileText }, ignore);
       active.current = started.id;
       const slot = buffer.current.get(started.id) ?? emptyLive();
       buffer.current.clear();
@@ -209,25 +285,9 @@ export function DeepSearch() {
       <header id="deep-search-header" className="flex flex-col gap-3 border-b border-zinc-800 px-4 py-3">
         <div id="deep-search-heading" className="flex items-start gap-2">
           <FolderSearch id="deep-search-heading-icon" className="mt-0.5 size-4 shrink-0 text-zinc-400" aria-hidden="true" />
-          <div id="deep-search-heading-copy">
-            <h1 id="deep-search-title" className="text-base font-semibold text-zinc-100">
-              Deep Search
-            </h1>
-            <p id="deep-search-syntax" className="mt-1 text-sm text-zinc-400">
-              <code id="deep-search-syntax-folder" className="font-mono text-amber-300">
-                /folder
-              </code>{" "}
-              is a folder,{" "}
-              <code id="deep-search-syntax-file" className="font-mono text-emerald-300">
-                *.env
-              </code>{" "}
-              is a file name, and any other word is matched in file names and in text.{" "}
-              <code id="deep-search-syntax-skip" className="font-mono text-red-300">
-                !/node_modules
-              </code>{" "}
-              skips a folder. Quote a phrase.
-            </p>
-          </div>
+          <h1 id="deep-search-title" className="text-base font-semibold text-zinc-100">
+            Deep Search
+          </h1>
         </div>
         <form
           id="deep-search-form"
@@ -252,6 +312,7 @@ export function DeepSearch() {
           <div id="deep-search-kinds" className="flex shrink-0 items-center gap-1">
             <KindToggle id="deep-search-file-name" label="File name" pressed={fileName} onToggle={() => setFileName((value) => !value)} />
             <KindToggle id="deep-search-folder-name" label="Folder name" pressed={folderName} onToggle={() => setFolderName((value) => !value)} />
+            <KindToggle id="deep-search-file-path" label="File path" pressed={filePath} onToggle={() => setFilePath((value) => !value)} />
             <KindToggle id="deep-search-file-text" label="File text" pressed={fileText} onToggle={() => setFileText((value) => !value)} />
           </div>
           <label id="deep-search-drive-label" htmlFor="deep-search-drive" className="sr-only">
@@ -282,66 +343,87 @@ export function DeepSearch() {
               {stopping ? "Stopping" : "Stop"}
             </Button>
           ) : null}
+          <Button
+            id="deep-search-ignore-toggle"
+            type="button"
+            variant={showIgnore ? "secondary" : "ghost"}
+            className="ml-auto"
+            aria-pressed={showIgnore}
+            title={showIgnore ? "Hide ignore rules" : "Show ignore rules"}
+            onClick={() => setShowIgnore((open) => !open)}
+          >
+            <Ban id="deep-search-ignore-toggle-icon" className="size-3.5" aria-hidden="true" />
+            Ignore
+            <span
+              id="deep-search-ignore-count"
+              className={cn(
+                "min-w-4 rounded-full px-1.5 text-center text-[10px] font-semibold tabular-nums leading-4",
+                ignoreCount > 0 ? "bg-amber-400/20 text-amber-200" : "bg-zinc-800 text-zinc-400",
+              )}
+            >
+              {ignoreCount}
+            </span>
+          </Button>
         </form>
-        {chips.length > 0 ? (
-          <ul id="deep-search-tokens" className="flex flex-wrap gap-1.5">
-            {chips.map((chip, index) => (
-              <Chip key={`${chip.raw}-${index}`} id={`deep-search-token-${index}`} chip={chip} />
-            ))}
-          </ul>
-        ) : null}
-        {query.trim() && !canSearch(chips) ? (
-          <p id="deep-search-query-error" className="text-sm text-amber-300">
-            Add a word, a /folder, or a file name such as *.env.
+
+        {queryHasIgnore ? (
+          <p id="deep-search-ignore-error" className="text-sm text-amber-300">
+            Put ignore rules in the Ignore panel.
           </p>
         ) : null}
         {canSearch(chips) && words.length > 0 && !kindsOn ? (
           <p id="deep-search-kinds-error" className="text-sm text-amber-300">
-            Turn on file name, folder name, or file text.
+            Turn on file name, folder name, file path, or file text.
           </p>
         ) : null}
       </header>
-      {notice ? (
-        <p id="deep-search-notice" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm text-red-300">
-          {notice}
-        </p>
-      ) : null}
-      {status ? (
-        <div id="deep-search-status" className="border-b border-zinc-800 px-4 py-2">
-          <p id="deep-search-status-text" className="text-sm text-zinc-300" aria-live="polite">
-            {status}
-          </p>
-          {running && current ? (
-            <p id="deep-search-current" className="truncate font-mono text-xs text-zinc-500" title={current}>
-              {gitPath(current)}
+      <div id="deep-search-body" className="flex min-h-0 flex-1">
+        <div id="deep-search-main" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {notice ? (
+            <p id="deep-search-notice" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm text-red-300">
+              {notice}
             </p>
           ) : null}
+          {status ? (
+            <div id="deep-search-status" className="border-b border-zinc-800 px-4 py-2">
+              <p id="deep-search-status-text" className="text-sm text-zinc-300" aria-live="polite">
+                {status}
+              </p>
+              {running && current ? (
+                <p id="deep-search-current" className="truncate font-mono text-xs text-zinc-500" title={current}>
+                  {gitPath(current)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <div id="deep-search-results" role="list" className="min-h-0 flex-1 overflow-auto">
+            {hits.length === 0 && !running && done ? (
+              <p id="deep-search-empty" className="px-4 py-6 text-sm text-zinc-500">
+                Nothing matched. Try a shorter word, or drop a folder or file limit.
+              </p>
+            ) : null}
+            {hits.length === 0 && !running && !done ? (
+              <p id="deep-search-idle" className="px-4 py-6 text-sm text-zinc-500">
+                Search every file on this computer, or pick one drive. Text search reads files that are on disk and skips
+                programs, pictures, archives, and files over 1.5 MB. node_modules and .git are skipped unless the query names
+                them, such as /node_modules. Ignore rules apply on top of that.
+              </p>
+            ) : null}
+            {hits.map((hit, index) => (
+              <ResultRow
+                key={`${hit.path}:${hit.line ?? ""}:${index}`}
+                hit={hit}
+                index={index}
+                words={words}
+                folders={folders}
+                onReveal={() => void reveal(hit.path)}
+                onOpenFolder={() => void open(folderOf(hit.path, hit.directory))}
+                onOpen={() => void open(hit.path)}
+              />
+            ))}
+          </div>
         </div>
-      ) : null}
-      <div id="deep-search-results" role="list" className="min-h-0 flex-1 overflow-auto">
-        {hits.length === 0 && !running && done ? (
-          <p id="deep-search-empty" className="px-4 py-6 text-sm text-zinc-500">
-            Nothing matched. Try a shorter word, or drop a folder or file limit.
-          </p>
-        ) : null}
-        {hits.length === 0 && !running && !done ? (
-          <p id="deep-search-idle" className="px-4 py-6 text-sm text-zinc-500">
-            Search every file on this computer, or pick one drive. Text search reads files that are on disk and skips
-            programs, pictures, archives, and files over 1.5 MB. node_modules and .git are skipped unless the query names
-            them, such as /node_modules.
-          </p>
-        ) : null}
-        {hits.map((hit, index) => (
-          <ResultRow
-            key={`${hit.path}:${hit.line ?? ""}:${index}`}
-            hit={hit}
-            index={index}
-            words={words}
-            folders={folders}
-            onReveal={() => void reveal(hit.path)}
-            onOpen={() => void open(hit.path)}
-          />
-        ))}
+        {showIgnore ? <IgnorePanel text={ignore} problems={ignoreProblems} onChange={setIgnore} /> : null}
       </div>
     </section>
   );
@@ -364,38 +446,13 @@ function KindToggle({ id, label, pressed, onToggle }: { id: string; label: strin
   );
 }
 
-function Chip({ id, chip }: { id: string; chip: SearchChip }) {
-  const label = chip.kind === "folder" ? "folder" : chip.kind === "file" ? "file" : chip.kind === "skip" ? "skip" : "word";
-  const Icon = chip.kind === "file" ? File : chip.kind === "folder" ? Folder : null;
-  return (
-    <li
-      id={id}
-      className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-xs",
-        chip.excluded || chip.kind === "skip"
-          ? "border-red-900/80 bg-red-950/40 text-red-300"
-          : chip.kind === "folder"
-            ? "border-amber-900/80 bg-amber-950/40 text-amber-200"
-            : chip.kind === "file"
-              ? "border-emerald-900/80 bg-emerald-950/30 text-emerald-200"
-              : "border-zinc-700 bg-zinc-900 text-zinc-200",
-      )}
-    >
-      {Icon ? <Icon id={`${id}-icon`} className="size-3 shrink-0" aria-hidden="true" /> : null}
-      <span id={`${id}-label`} className="text-[10px] uppercase tracking-wide text-zinc-500">
-        {chip.excluded ? "skip" : label}
-      </span>
-      <span id={`${id}-value`}>{chip.raw}</span>
-    </li>
-  );
-}
-
 function ResultRow({
   hit,
   index,
   words,
   folders,
   onReveal,
+  onOpenFolder,
   onOpen,
 }: {
   hit: DeepSearchHit;
@@ -403,10 +460,12 @@ function ResultRow({
   words: string[];
   folders: string[];
   onReveal: () => void;
+  onOpenFolder: () => void;
   onOpen: () => void;
 }) {
   const id = `deep-search-hit-${index}`;
-  const kind = hit.directory ? "folder" : hit.matchKind === "content" ? "text" : hit.matchKind === "name" ? "name" : "file";
+  const kind =
+    hit.directory ? "folder" : hit.matchKind === "content" ? "text" : hit.matchKind === "name" ? "name" : hit.matchKind === "path" && words.length > 0 ? "path" : "file";
   return (
     <div id={id} role="listitem" className="flex items-start gap-2 border-b border-zinc-900 px-4 py-2 hover:bg-zinc-900/70">
       {hit.directory ? (
@@ -425,6 +484,16 @@ function ResultRow({
       <span id={`${id}-kind`} className="mt-0.5 shrink-0 text-[10px] uppercase tracking-wide text-zinc-500">
         {kind}
       </span>
+      <Button
+        id={`${id}-folder`}
+        size="xs"
+        variant="outline"
+        title={hit.directory ? "Open this folder" : "Open the folder this file is in"}
+        aria-label={hit.directory ? "Open this folder" : "Open the folder this file is in"}
+        onClick={onOpenFolder}
+      >
+        <Folder id={`${id}-folder-icon`} className="size-3.5" aria-hidden="true" />
+      </Button>
       <Button id={`${id}-open`} size="xs" variant="outline" onClick={onOpen}>
         Open
       </Button>
@@ -462,7 +531,7 @@ function GitPath({
               </span>
             ) : null}
             <span id={`${id}-name-${index}`} className={matched ? "text-amber-300" : "text-zinc-500"}>
-              {dir}
+              <Highlighted id={`${id}-dir-text-${index}`} text={dir} words={words} />
             </span>
           </span>
         );
@@ -473,7 +542,7 @@ function GitPath({
         </span>
       ) : null}
       <span id={`${id}-file`} className={directory ? "text-amber-200" : "text-emerald-300"}>
-        {directory ? leaf : <Highlighted id={`${id}-file-text`} text={leaf} words={words} />}
+        <Highlighted id={`${id}-file-text`} text={leaf} words={words} />
       </span>
       {line ? (
         <span id={`${id}-line`} className="text-amber-300">
@@ -501,6 +570,22 @@ function Highlighted({ id, text, words }: { id: string; text: string; words: str
       )}
     </>
   );
+}
+
+function folderOf(path: string, directory: boolean) {
+  const trimmed = path.trim().replace(/^\\\\\?\\/, "");
+  if (directory) {
+    return trimmed;
+  }
+  const slash = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  if (slash < 0) {
+    return trimmed;
+  }
+  const parent = trimmed.slice(0, slash);
+  if (/^[A-Za-z]:$/.test(parent)) {
+    return `${parent}\\`;
+  }
+  return parent || trimmed;
 }
 
 function statusLine(running: boolean, done: DeepSearchDone | null, scanned: number, matched: number, blocked: number) {

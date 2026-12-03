@@ -30,3 +30,10 @@ export type DeepSearchDone = {
 export type DeepSearchStart = {
   id: number;
 };
+
+/** The `deepSearch` section of the settings file. */
+export type DeepSearchSettings = {
+  /** One rule per line, like a `.gitignore`. */
+  ignore: string;
+  showIgnore: boolean;
+};

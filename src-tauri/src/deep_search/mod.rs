@@ -1,5 +1,6 @@
 //! Deep Search walks the computer, or one drive, for a git-style query.
 
+mod ignore;
 mod query;
 mod scan;
 
@@ -8,10 +9,42 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
+use ignore::IgnoreSet;
 use scan::{Session, Snapshot, Targets};
+
+/// The `deepSearch` section of the settings file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeepSearchFile {
+    /// One rule per line, like a `.gitignore`.
+    #[serde(default)]
+    pub ignore: String,
+    /// The ignore panel starts open. A saved `false` keeps it closed.
+    #[serde(default = "show_ignore_default")]
+    pub show_ignore: bool,
+}
+
+fn show_ignore_default() -> bool {
+    true
+}
+
+impl Default for DeepSearchFile {
+    fn default() -> Self {
+        Self {
+            ignore: String::new(),
+            show_ignore: true,
+        }
+    }
+}
+
+impl DeepSearchFile {
+    pub fn normalize(&mut self) {
+        self.ignore = crate::storage::exclude::normalize_rules(&self.ignore);
+    }
+}
 
 pub struct DeepSearch {
     generation: Arc<AtomicU64>,
@@ -40,6 +73,7 @@ impl DeepSearch {
         query: &str,
         drive: &str,
         targets: Targets,
+        ignore: &str,
     ) -> Result<DeepSearchStart, String> {
         let query = query::parse(query)?;
         let roots = roots_for(drive)?;
@@ -49,6 +83,7 @@ impl DeepSearch {
         let session = Arc::new(Session::new(
             query,
             targets,
+            IgnoreSet::new(ignore),
             id,
             Arc::clone(&self.generation),
             stop,
@@ -112,7 +147,9 @@ pub fn deep_search_start(
     drive: String,
     file_name: bool,
     folder_name: bool,
+    file_path: bool,
     file_text: bool,
+    ignore: String,
 ) -> Result<DeepSearchStart, String> {
     search.start(
         app,
@@ -121,9 +158,33 @@ pub fn deep_search_start(
         Targets {
             file_name,
             folder_name,
+            file_path,
             file_text,
         },
+        &ignore,
     )
+}
+
+#[tauri::command]
+pub fn deep_search_settings(app: AppHandle) -> Result<DeepSearchFile, String> {
+    crate::app_settings::load_deep_search(&app)
+}
+
+#[tauri::command]
+pub async fn deep_search_settings_save(
+    app: AppHandle,
+    settings: DeepSearchFile,
+) -> Result<DeepSearchFile, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::app_settings::save_deep_search(&app, settings)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn deep_search_check_ignore(ignore: String) -> Vec<crate::storage::exclude::RuleProblem> {
+    crate::storage::exclude::Exclude::check(&crate::storage::exclude::normalize_rules(&ignore))
 }
 
 #[tauri::command]

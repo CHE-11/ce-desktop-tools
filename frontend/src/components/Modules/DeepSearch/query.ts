@@ -2,8 +2,7 @@ const DRIVE = /^[a-zA-Z]:$/;
 
 export type SearchChip = {
   raw: string;
-  kind: "word" | "folder" | "file" | "skip";
-  excluded: boolean;
+  kind: "word" | "folder" | "file";
   parts: string[];
 };
 
@@ -15,7 +14,12 @@ export function parseSearch(input: string): SearchChip[] {
 }
 
 export function canSearch(chips: SearchChip[]) {
-  return chips.some((chip) => !chip.excluded && chip.kind !== "skip");
+  return chips.some((chip) => chip.kind === "word" || chip.kind === "folder" || chip.kind === "file");
+}
+
+/** A leading `!` is an ignore rule. Those belong in the Ignore panel. */
+export function ignoreInSearch(input: string) {
+  return tokenize(input).some((raw) => raw.startsWith("!") || raw.startsWith(":!"));
 }
 
 export function searchWords(chips: SearchChip[]) {
@@ -23,7 +27,7 @@ export function searchWords(chips: SearchChip[]) {
 }
 
 export function folderParts(chips: SearchChip[]) {
-  return chips.filter((chip) => chip.kind === "folder" && !chip.excluded).flatMap((chip) => chip.parts);
+  return chips.filter((chip) => chip.kind === "folder").flatMap((chip) => chip.parts);
 }
 
 export function gitPath(path: string) {
@@ -111,33 +115,20 @@ function tokenize(input: string) {
 }
 
 function classify(raw: string): SearchChip | null {
-  let excluded = false;
-  let body = raw;
-  if (body.startsWith(":!")) {
-    excluded = true;
-    body = body.slice(2);
-  } else if (body.startsWith("!")) {
-    excluded = true;
-    body = body.slice(1);
-  }
-  body = body.trim();
-  if (!body) {
+  if (!raw || raw.startsWith("!") || raw.startsWith(":!")) {
     return null;
   }
-  if (body.includes("*") || body.includes("?")) {
-    return { raw, kind: "file", excluded, parts: fileParts(body) };
+  if (raw.includes("*") || raw.includes("?")) {
+    return { raw, kind: "file", parts: fileParts(raw) };
   }
-  if (body.includes("/") || body.includes("\\")) {
-    const parts = pathParts(body);
+  if (raw.includes("/") || raw.includes("\\")) {
+    const parts = pathParts(raw);
     if (parts.length === 0) {
       return null;
     }
-    return { raw, kind: "folder", excluded, parts };
+    return { raw, kind: "folder", parts };
   }
-  if (excluded) {
-    return { raw, kind: "skip", excluded: true, parts: [body] };
-  }
-  return { raw, kind: "word", excluded: false, parts: [body] };
+  return { raw, kind: "word", parts: [raw] };
 }
 
 function pathParts(token: string) {

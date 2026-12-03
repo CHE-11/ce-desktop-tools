@@ -4,8 +4,7 @@
 //! `/folder` and `src/lib` keep the search inside a folder.
 //! `*.env` and `src/*.ts` keep it to a file name. A leading `/` on a file
 //! pattern anchors it at the drive root (`/docs/*.md`).
-//! `!/node_modules`, `!*.log`, and `!cache` skip a folder, a file name, or an exact name.
-//! Quote a phrase: `"amount due"`.
+//! Quote a phrase: `"amount due"`. Ignore rules belong in the Ignore panel.
 
 use regex::Regex;
 
@@ -14,9 +13,6 @@ pub struct Query {
     pub words: Vec<String>,
     pub folders: Vec<Vec<String>>,
     pub globs: Vec<PathGlob>,
-    pub exclude_folders: Vec<Vec<String>>,
-    pub exclude_globs: Vec<PathGlob>,
-    pub exclude_names: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -30,41 +26,27 @@ pub fn parse(input: &str) -> Result<Query, String> {
         words: Vec::new(),
         folders: Vec::new(),
         globs: Vec::new(),
-        exclude_folders: Vec::new(),
-        exclude_globs: Vec::new(),
-        exclude_names: Vec::new(),
     };
     for token in tokenize(input) {
-        let (excluded, body) = split_exclude(&token);
-        if body.is_empty() {
+        if is_ignore_token(&token) {
+            return Err("Ignore rules go in the Ignore panel.".into());
+        }
+        if token.is_empty() {
             continue;
         }
-        if is_glob(&body) {
-            let glob = compile_glob(&body)?;
-            if excluded {
-                query.exclude_globs.push(glob);
-            } else {
-                query.globs.push(glob);
-            }
+        if is_glob(&token) {
+            query.globs.push(compile_glob(&token)?);
             continue;
         }
-        if is_path(&body) {
-            let parts = path_parts(&body);
+        if is_path(&token) {
+            let parts = path_parts(&token);
             if parts.is_empty() {
                 continue;
             }
-            if excluded {
-                query.exclude_folders.push(parts);
-            } else {
-                query.folders.push(parts);
-            }
+            query.folders.push(parts);
             continue;
         }
-        if excluded {
-            query.exclude_names.push(body);
-        } else {
-            query.words.push(body);
-        }
+        query.words.push(token);
     }
     if query.words.is_empty() && query.folders.is_empty() && query.globs.is_empty() {
         return Err("Add a word, a /folder, or a file name such as *.env.".into());
@@ -77,25 +59,6 @@ impl Query {
         self.folders
             .iter()
             .all(|sequence| contains_sequence(components, sequence))
-    }
-
-    pub fn dir_excluded(&self, name: &str, components: &[String]) -> bool {
-        self.exclude_names
-            .iter()
-            .any(|excluded| eq_ci(excluded, name))
-            || self
-                .exclude_folders
-                .iter()
-                .any(|sequence| contains_sequence(components, sequence))
-    }
-
-    pub fn file_excluded(&self, name: &str, relative: &str, dir_components: &[String]) -> bool {
-        if self.dir_excluded(name, dir_components) {
-            return true;
-        }
-        self.exclude_globs
-            .iter()
-            .any(|glob| glob.matches(name, relative))
     }
 
     pub fn file_globs_match(&self, name: &str, relative: &str) -> bool {
@@ -175,18 +138,8 @@ fn tokenize(input: &str) -> Vec<String> {
     tokens
 }
 
-fn split_exclude(token: &str) -> (bool, String) {
-    let body = if let Some(rest) = token.strip_prefix(":!") {
-        return (true, rest.trim().to_string());
-    } else if let Some(rest) = token.strip_prefix('!') {
-        rest
-    } else {
-        token
-    };
-    (
-        token.starts_with('!') || token.starts_with(":!"),
-        body.trim().to_string(),
-    )
+fn is_ignore_token(token: &str) -> bool {
+    token.starts_with(":!") || token.starts_with('!')
 }
 
 fn is_glob(token: &str) -> bool {
@@ -275,20 +228,19 @@ mod tests {
 
     #[test]
     fn classifies_git_style_tokens() {
-        let query = parse(r#""exact phrase" /src/lib *.env !*.log !/dist !cache"#).unwrap();
+        let query = parse(r#""exact phrase" /src/lib *.env"#).unwrap();
         assert_eq!(query.words, vec!["exact phrase".to_string()]);
         assert_eq!(query.folders, vec![comps(&["src", "lib"])]);
         assert_eq!(query.globs.len(), 1);
         assert!(query.globs[0].name_only);
-        assert_eq!(query.exclude_globs.len(), 1);
-        assert_eq!(query.exclude_folders, vec![comps(&["dist"])]);
-        assert_eq!(query.exclude_names, vec!["cache".to_string()]);
     }
 
     #[test]
-    fn parse_rejects_a_blank_or_exclude_only_search() {
+    fn parse_rejects_a_blank_search_or_an_ignore_rule() {
         assert!(parse("   ").is_err());
         assert!(parse("!/node_modules !*.log").is_err());
+        assert!(parse("invoice !cache").unwrap_err().contains("Ignore panel"));
+        assert!(parse("invoice :!/dist").is_err());
     }
 
     #[test]

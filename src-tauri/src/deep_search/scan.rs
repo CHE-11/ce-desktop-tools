@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
+use super::ignore::IgnoreSet;
 use super::query::{Query, contains_ci, eq_ci, find_ci};
 
 const MAX_HITS: u64 = 400;
@@ -17,6 +18,7 @@ const MAX_BYTES: u64 = 1_500_000;
 pub struct Targets {
     pub file_name: bool,
     pub folder_name: bool,
+    pub file_path: bool,
     pub file_text: bool,
 }
 
@@ -25,6 +27,7 @@ impl Targets {
         Self {
             file_name: true,
             folder_name: true,
+            file_path: true,
             file_text: true,
         }
     }
@@ -52,6 +55,7 @@ pub struct DeepSearchHit {
 pub struct Session {
     query: Query,
     targets: Targets,
+    ignore: IgnoreSet,
     pub generation: u64,
     generations: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -78,6 +82,7 @@ impl Session {
     pub fn new(
         query: Query,
         targets: Targets,
+        ignore: IgnoreSet,
         generation: u64,
         generations: Arc<AtomicU64>,
         stop: Arc<AtomicBool>,
@@ -85,6 +90,7 @@ impl Session {
         Self {
             query,
             targets,
+            ignore,
             generation,
             generations,
             stop,
@@ -152,10 +158,14 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, session: &'scope Session, dir: Pa
         return;
     }
     session.set_current(&dir);
-    let entries = match std::fs::read_dir(io_path(&dir)) {
+    let entries = match open_dir(&dir) {
         Ok(entries) => entries,
-        Err(_) => {
-            session.blocked.fetch_add(1, Ordering::Relaxed);
+        Err(error) => {
+            // Windows denies a normal account its own locked folders: crash reports,
+            // Prefetch, System32\config, and the like. That is not a folder we failed to read.
+            if counts_as_blocked(&dir, &error) {
+                session.blocked.fetch_add(1, Ordering::Relaxed);
+            }
             return;
         }
     };
@@ -180,7 +190,7 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, session: &'scope Session, dir: Pa
                 continue;
             }
             let components = components_of(&path);
-            if session.query.dir_excluded(&name, &components) {
+            if session.ignore.excludes(&path, true) {
                 continue;
             }
             if emit_dir(&session.query, session.targets, &name, &components) {
@@ -208,6 +218,9 @@ fn visit<'scope>(scope: &rayon::Scope<'scope>, session: &'scope Session, dir: Pa
             continue;
         }
         if kind.is_file() {
+            if session.ignore.excludes(&path, false) {
+                continue;
+            }
             consider_file(session, &dir, &path, &name);
         }
     }
@@ -229,12 +242,6 @@ fn emit_dir(query: &Query, targets: Targets, name: &str, components: &[String]) 
 fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
     let dir_components = components_of(dir);
     let relative = relative_path(&dir_components, name);
-    if session
-        .query
-        .file_excluded(name, &relative, &dir_components)
-    {
-        return;
-    }
     if !session.query.folders_match(&dir_components) {
         return;
     }
@@ -248,14 +255,13 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
         return;
     }
     let name_counts = session.targets.file_name;
-    if name_counts
-        && session
-            .query
-            .words
-            .iter()
-            .all(|word| contains_ci(name, word))
-    {
+    let path_counts = session.targets.file_path;
+    if name_counts && session.query.words.iter().all(|word| contains_ci(name, word)) {
         session.record(hit(path, name, false, MatchKind::Name, None, None));
+        return;
+    }
+    if path_counts && path_has_words(path, &session.query.words) {
+        session.record(hit(path, name, false, MatchKind::Path, None, None));
         return;
     }
     if !session.targets.file_text {
@@ -264,12 +270,11 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
     let Some(text) = read_text(path, name) else {
         return;
     };
-    if !session
-        .query
-        .words
-        .iter()
-        .all(|word| (name_counts && contains_ci(name, word)) || contains_ci(&text, word))
-    {
+    if !session.query.words.iter().all(|word| {
+        (name_counts && contains_ci(name, word))
+            || (path_counts && contains_ci(&path.to_string_lossy(), word))
+            || contains_ci(&text, word)
+    }) {
         return;
     }
     let (line, excerpt) = excerpt_for(&text, &session.query.words, name);
@@ -281,6 +286,11 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
         Some(line),
         Some(excerpt),
     ));
+}
+
+fn path_has_words(path: &Path, words: &[String]) -> bool {
+    let text = path.to_string_lossy();
+    words.iter().all(|word| contains_ci(&text, word))
 }
 
 fn hit(
@@ -548,6 +558,49 @@ fn relative_path(dir_components: &[String], name: &str) -> String {
     parts.join("/")
 }
 
+/// Lists `dir`. A short path is opened as-is so Windows can follow a junction or a
+/// cloud folder. A path near the 260-character limit is retried with the `\\?\` prefix.
+fn open_dir(dir: &Path) -> std::io::Result<std::fs::ReadDir> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => Ok(entries),
+        Err(error) if verbatim_can_help(dir, &error) => std::fs::read_dir(io_path(dir)),
+        Err(error) => Err(error),
+    }
+}
+
+fn verbatim_can_help(dir: &Path, error: &std::io::Error) -> bool {
+    // 3 path not found, 123 invalid name, 206 the name is longer than Windows allows.
+    matches!(error.raw_os_error(), Some(3) | Some(123) | Some(206)) && wide_len(dir) >= 248
+}
+
+fn wide_len(path: &Path) -> usize {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str().encode_wide().count()
+    }
+    #[cfg(not(windows))]
+    {
+        path.as_os_str().len()
+    }
+}
+
+/// Access denied on a folder inside a drive is Windows keeping it shut.
+/// Access denied on the drive root itself is still reported.
+fn counts_as_blocked(dir: &Path, error: &std::io::Error) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    error.raw_os_error() != Some(ACCESS_DENIED) || is_drive_root(dir)
+}
+
+fn is_drive_root(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let text = text
+        .trim_start_matches(r"\\?\")
+        .trim_end_matches(['\\', '/']);
+    let bytes = text.as_bytes();
+    bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
 fn io_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
@@ -576,6 +629,7 @@ mod tests {
     use std::sync::atomic::AtomicU64;
 
     use super::{Session, Targets};
+    use crate::deep_search::ignore::IgnoreSet;
     use crate::deep_search::query::parse;
 
     #[test]
@@ -607,14 +661,14 @@ mod tests {
         .unwrap();
         std::fs::write(root.join("app.env"), "TOKEN=1\n").unwrap();
 
-        let names = search(&root, "amount /notes !/node_modules");
+        let names = search(&root, "amount /notes");
         assert!(names.iter().any(|name| name == "invoice.txt"), "{names:?}");
         assert!(names.iter().any(|name| name == "later.txt"), "{names:?}");
         assert!(!names.iter().any(|name| name == "secret.txt"), "{names:?}");
         assert!(!names.iter().any(|name| name == "readme.md"), "{names:?}");
         assert!(!names.iter().any(|name| name == "photo.png"), "{names:?}");
 
-        let session = run(&root, "amount /notes", Targets::all());
+        let session = run(&root, "amount /notes", Targets::all(), "");
         let later = lock_hits(&session)
             .into_iter()
             .find(|hit| hit.name == "later.txt");
@@ -640,6 +694,7 @@ mod tests {
             Targets {
                 file_name: false,
                 folder_name: false,
+                file_path: false,
                 file_text: true,
             },
         );
@@ -658,6 +713,7 @@ mod tests {
             Targets {
                 file_name: true,
                 folder_name: false,
+                file_path: false,
                 file_text: false,
             },
         );
@@ -669,6 +725,7 @@ mod tests {
             Targets {
                 file_name: false,
                 folder_name: true,
+                file_path: false,
                 file_text: false,
             },
         );
@@ -681,6 +738,64 @@ mod tests {
             "{folders_only:?}"
         );
 
+        let path_only = search_with(
+            &root,
+            "notes",
+            Targets {
+                file_name: false,
+                folder_name: false,
+                file_path: true,
+                file_text: false,
+            },
+        );
+        assert!(
+            path_only.iter().any(|name| name == "invoice.txt"),
+            "{path_only:?}"
+        );
+        assert!(
+            !path_only.iter().any(|name| name == "app.env"),
+            "{path_only:?}"
+        );
+        let path_hit = run(
+            &root,
+            "notes",
+            Targets {
+                file_name: false,
+                folder_name: false,
+                file_path: true,
+                file_text: false,
+            },
+            "",
+        );
+        assert_eq!(
+            lock_hits(&path_hit)
+                .into_iter()
+                .find(|hit| hit.name == "invoice.txt")
+                .map(|hit| hit.match_kind),
+            Some(super::MatchKind::Path)
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ignore_lines_skip_matching_paths() {
+        let root =
+            std::env::temp_dir().join(format!("ce-deep-search-ignore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("keep")).unwrap();
+        std::fs::create_dir_all(root.join("skip-me")).unwrap();
+        std::fs::write(root.join("keep").join("invoice.txt"), "amount due\n").unwrap();
+        std::fs::write(root.join("keep").join("other.txt"), "amount other\n").unwrap();
+        std::fs::write(root.join("keep").join("noise.log"), "amount log\n").unwrap();
+        std::fs::write(root.join("skip-me").join("secret.txt"), "amount secret\n").unwrap();
+
+        let names = search_ignore(&root, "amount", "skip-me/\n*.log\n# a note\n");
+        assert!(names.iter().any(|name| name == "invoice.txt"), "{names:?}");
+        assert!(names.iter().any(|name| name == "other.txt"), "{names:?}");
+        assert!(!names.iter().any(|name| name == "noise.log"), "{names:?}");
+        assert!(!names.iter().any(|name| name == "secret.txt"), "{names:?}");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -688,8 +803,8 @@ mod tests {
         search_with(root, query, super::Targets::all())
     }
 
-    fn search_with(root: &std::path::Path, query: &str, targets: super::Targets) -> Vec<String> {
-        let session = run(root, query, targets);
+    fn search_ignore(root: &std::path::Path, query: &str, ignore: &str) -> Vec<String> {
+        let session = run(root, query, super::Targets::all(), ignore);
         let mut names = lock_hits(&session)
             .into_iter()
             .map(|hit| hit.name)
@@ -698,11 +813,22 @@ mod tests {
         names
     }
 
-    fn run(root: &std::path::Path, query: &str, targets: super::Targets) -> Session {
+    fn search_with(root: &std::path::Path, query: &str, targets: super::Targets) -> Vec<String> {
+        let session = run(root, query, targets, "");
+        let mut names = lock_hits(&session)
+            .into_iter()
+            .map(|hit| hit.name)
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    fn run(root: &std::path::Path, query: &str, targets: super::Targets, ignore: &str) -> Session {
         let generation = Arc::new(AtomicU64::new(1));
         let session = Session::new(
             parse(query).unwrap(),
             targets,
+            IgnoreSet::new(ignore),
             1,
             Arc::clone(&generation),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -713,5 +839,27 @@ mod tests {
 
     fn lock_hits(session: &Session) -> Vec<super::DeepSearchHit> {
         super::lock(&session.pending).clone()
+    }
+
+    #[test]
+    fn windows_access_denied_is_not_a_blocked_folder() {
+        let denied = std::io::Error::from_raw_os_error(5);
+        assert!(!super::counts_as_blocked(
+            std::path::Path::new(r"C:\ProgramData\Microsoft\Windows\WER\ReportArchive\AppCrash"),
+            &denied,
+        ));
+        assert!(super::counts_as_blocked(
+            std::path::Path::new(r"C:\"),
+            &denied
+        ));
+        assert!(super::counts_as_blocked(
+            std::path::Path::new(r"\\?\S:\"),
+            &denied,
+        ));
+        let missing = std::io::Error::from_raw_os_error(3);
+        assert!(super::counts_as_blocked(
+            std::path::Path::new(r"C:\Users\notes"),
+            &missing,
+        ));
     }
 }
