@@ -21,7 +21,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| error.to_string())?
 }
 
-fn guard(app: &AppHandle) -> Guard {
+pub(crate) fn guard(app: &AppHandle) -> Guard {
     let mut sealed = Vec::new();
     if let Ok(folder) = crate::app_settings::settings_folder(app) {
         if !folder.trim().is_empty() {

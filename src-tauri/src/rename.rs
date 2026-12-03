@@ -18,6 +18,9 @@ pub struct RenamePlan {
     pub pad: u32,
     #[serde(default)]
     pub names: Vec<NameEdit>,
+    /// Rename the given files and folders themselves. A folder is not opened.
+    #[serde(default)]
+    pub roots_only: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -45,9 +48,9 @@ pub struct RenameRow {
 }
 
 pub fn preview(plan: RenamePlan) -> Vec<RenameRow> {
-    let files = files_of(&plan.paths);
+    let items = items_of(&plan.paths, plan.roots_only);
     let width = plan.pad.clamp(1, 6) as usize;
-    let targets: Vec<PathBuf> = files
+    let targets: Vec<PathBuf> = items
         .iter()
         .enumerate()
         .map(|(index, path)| {
@@ -69,10 +72,10 @@ pub fn preview(plan: RenamePlan) -> Vec<RenameRow> {
             )
         })
         .collect();
-    files
+    items
         .iter()
         .zip(targets.iter())
-        .map(|(path, target)| judge(path, target, &files, &targets))
+        .map(|(path, target)| judge(path, target, &items, &targets))
         .collect()
 }
 
@@ -99,31 +102,77 @@ pub fn apply(rows: Vec<RenameRow>) -> Result<Vec<RenameRow>, String> {
     Ok(done)
 }
 
-fn files_of(paths: &[String]) -> Vec<PathBuf> {
-    let mut files = Vec::new();
+/// Paths to rename. With `roots_only`, each dropped file or folder is kept and
+/// anything inside a dropped folder is left out. Otherwise a folder stands for
+/// the files directly inside it.
+fn items_of(paths: &[String], roots_only: bool) -> Vec<PathBuf> {
+    let mut items = Vec::new();
     for raw in paths {
         let path = PathBuf::from(raw.trim());
-        if path.is_file() {
-            files.push(path);
+        if path.is_file() || (roots_only && path.is_dir()) {
+            items.push(path);
             continue;
         }
-        if path.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(&path) {
-                let mut nested = Vec::new();
-                for entry in entries.flatten() {
-                    let child = entry.path();
-                    if child.is_file() {
-                        nested.push(child);
-                    }
+        if !path.is_dir() {
+            continue;
+        }
+        if let Ok(entries) = std::fs::read_dir(&path) {
+            let mut nested = Vec::new();
+            for entry in entries.flatten() {
+                let child = entry.path();
+                if child.is_file() {
+                    nested.push(child);
                 }
-                nested.sort();
-                files.extend(nested);
             }
+            nested.sort();
+            items.extend(nested);
         }
     }
-    files.sort();
-    files.dedup();
-    files
+    items.sort_by(|left, right| cmp_path(left, right));
+    items.dedup_by(|left, right| cmp_path(left, right) == std::cmp::Ordering::Equal);
+    if roots_only {
+        without_children(items)
+    } else {
+        items
+    }
+}
+
+/// Drops a path when another selected path is one of its parents.
+fn without_children(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        if kept.iter().any(|parent| is_inside(parent, &path)) {
+            continue;
+        }
+        kept.push(path);
+    }
+    kept
+}
+
+fn is_inside(parent: &Path, path: &Path) -> bool {
+    let mut rest = path.components();
+    for part in parent.components() {
+        match rest.next() {
+            Some(next) if component_eq(&next, &part) => {}
+            _ => return false,
+        }
+    }
+    rest.next().is_some()
+}
+
+fn component_eq(left: &std::path::Component<'_>, right: &std::path::Component<'_>) -> bool {
+    left.as_os_str()
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&right.as_os_str().to_string_lossy())
+}
+
+fn cmp_path(left: &Path, right: &Path) -> std::cmp::Ordering {
+    let fold = |path: &Path| -> Vec<String> {
+        path.components()
+            .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+            .collect()
+    };
+    fold(left).cmp(&fold(right))
 }
 
 fn planned_name(
@@ -147,14 +196,36 @@ fn planned_name(
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or(stem);
-    let file_name = match kind {
-        "prefix" => join_extension(&format!("{text}{stem}"), extension),
-        "suffix" => join_extension(&format!("{stem}{text}"), extension),
-        "number" => join_extension(&format!("{stem} {number:0pad$}"), extension),
-        "replace" if !text.is_empty() => current_name.replace(text, replacement),
-        _ => current_name.to_string(),
+    // A folder name is the whole name. "Trip.Photos" is not a file called Trip.
+    let file_name = if path.is_dir() {
+        renamed_label(current_name, kind, text, replacement, number, pad)
+    } else {
+        match kind {
+            "prefix" => join_extension(&format!("{text}{stem}"), extension),
+            "suffix" => join_extension(&format!("{stem}{text}"), extension),
+            "number" => join_extension(&format!("{stem} {number:0pad$}"), extension),
+            "replace" if !text.is_empty() => current_name.replace(text, replacement),
+            _ => current_name.to_string(),
+        }
     };
     parent.join(file_name)
+}
+
+fn renamed_label(
+    name: &str,
+    kind: &str,
+    text: &str,
+    replacement: &str,
+    number: u32,
+    pad: usize,
+) -> String {
+    match kind {
+        "prefix" => format!("{text}{name}"),
+        "suffix" => format!("{name}{text}"),
+        "number" => format!("{name} {number:0pad$}"),
+        "replace" if !text.is_empty() => name.replace(text, replacement),
+        _ => name.to_string(),
+    }
 }
 
 fn join_extension(stem: &str, extension: &str) -> String {
@@ -193,7 +264,7 @@ fn judge(path: &Path, target: &Path, files: &[PathBuf], targets: &[PathBuf]) -> 
             from,
             to,
             ok: false,
-            message: "Another selected file would use this name.".into(),
+            message: "Another selected item would use this name.".into(),
         };
     }
     if target.exists() && !files.iter().any(|file| file == target) {
@@ -201,7 +272,7 @@ fn judge(path: &Path, target: &Path, files: &[PathBuf], targets: &[PathBuf]) -> 
             from,
             to,
             ok: false,
-            message: "A file with this name already exists.".into(),
+            message: "A file or folder with this name already exists.".into(),
         };
     }
     if files.iter().any(|file| file == target) {
@@ -209,7 +280,7 @@ fn judge(path: &Path, target: &Path, files: &[PathBuf], targets: &[PathBuf]) -> 
             from,
             to,
             ok: false,
-            message: "That name belongs to another selected file.".into(),
+            message: "That name belongs to another selected item.".into(),
         };
     }
     RenameRow {
@@ -222,7 +293,7 @@ fn judge(path: &Path, target: &Path, files: &[PathBuf], targets: &[PathBuf]) -> 
 
 fn illegal_name(name: &str) -> Option<String> {
     if name.is_empty() || name.ends_with('.') || name.ends_with(' ') {
-        return Some("That file name is not allowed.".into());
+        return Some("That name is not allowed.".into());
     }
     if name.chars().any(|ch| {
         matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (ch as u32) < 32
@@ -245,8 +316,8 @@ fn illegal_name(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{illegal_name, planned_name};
-    use std::path::Path;
+    use super::{illegal_name, items_of, planned_name, renamed_label};
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn prefix_suffix_and_number_keep_the_extension() {
@@ -288,5 +359,87 @@ mod tests {
         assert!(illegal_name("CON.txt").is_some());
         assert!(illegal_name("notes?.txt").is_some());
         assert!(illegal_name("notes.txt").is_none());
+    }
+
+    #[test]
+    fn folder_names_keep_dots() {
+        assert_eq!(
+            renamed_label("Trip.Photos", "prefix", "2024 ", "", 1, 2),
+            "2024 Trip.Photos"
+        );
+        assert_eq!(
+            renamed_label("Trip.Photos", "suffix", " final", "", 1, 2),
+            "Trip.Photos final"
+        );
+        assert_eq!(
+            renamed_label("Trip.Photos", "number", "", "", 3, 2),
+            "Trip.Photos 03"
+        );
+        assert_eq!(
+            renamed_label("Trip.Photos", "replace", "Trip", "Holiday", 1, 2),
+            "Holiday.Photos"
+        );
+    }
+
+    #[test]
+    fn a_dropped_folder_is_renamed_as_a_folder() {
+        let root = std::env::temp_dir().join(format!("ce-rename-folder-{}", std::process::id()));
+        let folder = root.join("Trip.Photos");
+        std::fs::create_dir_all(&folder).unwrap();
+        let planned = planned_name(&folder, "prefix", "2024 ", "", 1, 2);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(planned.file_name().unwrap(), "2024 Trip.Photos");
+    }
+
+    #[test]
+    fn a_drop_keeps_roots_and_a_chosen_folder_lists_its_files() {
+        let root = std::env::temp_dir().join(format!("ce-rename-roots-{}", std::process::id()));
+        let alpha = root.join("Alpha");
+        let beta = root.join("Beta");
+        let nested = alpha.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(&beta).unwrap();
+        std::fs::write(alpha.join("a.txt"), b"a").unwrap();
+        std::fs::write(alpha.join("b.txt"), b"b").unwrap();
+        std::fs::write(nested.join("deep.txt"), b"d").unwrap();
+        let note = root.join("note.txt");
+        std::fs::write(&note, b"n").unwrap();
+
+        let expanded = names(&items_of(&[alpha.display().to_string()], false));
+        let dropped = names(&items_of(
+            &[
+                alpha.display().to_string(),
+                beta.display().to_string(),
+                note.display().to_string(),
+                alpha.join("a.txt").display().to_string(),
+                nested.join("deep.txt").display().to_string(),
+            ],
+            true,
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert_eq!(expanded, vec!["a.txt".to_string(), "b.txt".to_string()]);
+        assert_eq!(
+            dropped,
+            vec![
+                "Alpha".to_string(),
+                "Beta".to_string(),
+                "note.txt".to_string()
+            ]
+        );
+    }
+
+    fn names(paths: &[PathBuf]) -> Vec<String> {
+        let mut names: Vec<String> = paths
+            .iter()
+            .map(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
     }
 }

@@ -29,6 +29,7 @@ mod record;
 mod rename;
 mod screen_capture;
 mod screen_ruler;
+mod shred;
 mod startup;
 mod startup_apps;
 mod stay_awake;
@@ -1072,6 +1073,7 @@ pub fn run() {
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(storage::Storage::default());
+            app.manage(shred::Shredder::default());
             app.manage(deep_search::DeepSearch::default());
             if let Ok(settings) = app_settings::app_settings(app.handle()) {
                 if let Err(error) = startup::sync_run_at_startup(settings.run_at_startup) {
@@ -1238,6 +1240,9 @@ pub fn run() {
             storage::commands::storage_settings,
             storage::commands::storage_save_settings,
             storage::commands::storage_check_rules,
+            shred::shred_measure,
+            shred::shred_paths,
+            shred::shred_cancel,
             record::commands::record_state,
             record::commands::record_save,
             record::commands::record_targets,

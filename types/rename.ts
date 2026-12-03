@@ -13,6 +13,8 @@ export type RenamePlan = {
   start: number;
   pad: number;
   names: RenameName[];
+  /** When set, rename the given files and folders and skip anything inside them. */
+  rootsOnly?: boolean;
 };
 
 export type RenameRow = {

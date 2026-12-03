@@ -258,7 +258,7 @@ pub fn remove(
     }
 }
 
-fn describe(error: &std::io::Error) -> String {
+pub(crate) fn describe(error: &std::io::Error) -> String {
     match error.raw_os_error() {
         Some(5) => "Access denied. It may need administrator rights.".into(),
         Some(32) | Some(33) => "It is open in another program.".into(),

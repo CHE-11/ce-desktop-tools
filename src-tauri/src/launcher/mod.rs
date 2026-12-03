@@ -169,6 +169,11 @@ const TOOLS: &[Entry] = &[
         keywords: "disk space cleanup junk duplicates large files uninstall caches wipe delete permanently build folders cleaner",
     },
     Entry {
+        id: "bleachbit",
+        title: "BleachBit",
+        keywords: "shred secure delete wipe erase permanently overwrite",
+    },
+    Entry {
         id: "network-explorer",
         title: "Network Explorer",
         keywords: "network processes connections foreground background",
