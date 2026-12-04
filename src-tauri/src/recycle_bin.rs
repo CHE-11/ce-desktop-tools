@@ -133,7 +133,9 @@ fn base_name(path: &str) -> String {
 fn info_path_for(id: &str, sid: Option<&str>) -> Option<PathBuf> {
     let path = Path::new(id.trim());
     let name = path.file_name()?.to_str()?;
-    let rest = name.strip_prefix("$R").or_else(|| name.strip_prefix("$r"))?;
+    let rest = name
+        .strip_prefix("$R")
+        .or_else(|| name.strip_prefix("$r"))?;
     if rest.is_empty() {
         return None;
     }
@@ -148,7 +150,8 @@ fn info_path_for(id: &str, sid: Option<&str>) -> Option<PathBuf> {
     }
     let root = bin.parent()?.to_str()?;
     let bytes = root.as_bytes();
-    let is_root = bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    let is_root =
+        bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
     is_root.then(|| user.join(format!("$I{rest}")))
 }
 
@@ -207,7 +210,10 @@ fn read_folder(drive: &str, folder: &Path) -> Result<Vec<RecycleItem>, String> {
             let is_folder = *data.get(rest)?;
             let info = parse_info(&std::fs::read(record).ok()?)?;
             Some(RecycleItem {
-                id: folder.join(format!("$R{rest}")).to_string_lossy().into_owned(),
+                id: folder
+                    .join(format!("$R{rest}"))
+                    .to_string_lossy()
+                    .into_owned(),
                 name: base_name(&info.original_path),
                 original_path: info.original_path,
                 folder: is_folder,
@@ -314,7 +320,10 @@ pub fn restore(ids: &[String]) -> RecycleRestoreResult {
             result.fail(id, "It is not an item in your Recycle Bin.");
             continue;
         };
-        let Some(info) = std::fs::read(&info_path).ok().and_then(|bytes| parse_info(&bytes)) else {
+        let Some(info) = std::fs::read(&info_path)
+            .ok()
+            .and_then(|bytes| parse_info(&bytes))
+        else {
             result.fail(id, "Its Recycle Bin record could not be read.");
             continue;
         };
@@ -364,7 +373,12 @@ fn notify_changed(folders: &[PathBuf]) {
         }
         let wide = crate::storage::wide(&text);
         unsafe {
-            SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, Some(wide.as_ptr().cast()), None);
+            SHChangeNotify(
+                SHCNE_UPDATEDIR,
+                SHCNF_PATHW,
+                Some(wide.as_ptr().cast()),
+                None,
+            );
         }
         seen.push(text);
     }
@@ -455,7 +469,10 @@ mod tests {
     }
 
     fn wide(text: &str) -> Vec<u8> {
-        text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+        text.encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect()
     }
 
     /// 2024-01-01 00:00:00 UTC.
@@ -502,7 +519,9 @@ mod tests {
         let id = format!(r"C:\$Recycle.Bin\{sid}\$RAB12CD.txt");
         assert_eq!(
             info_path_for(&id, Some(sid)),
-            Some(PathBuf::from(format!(r"C:\$Recycle.Bin\{sid}\$IAB12CD.txt")))
+            Some(PathBuf::from(format!(
+                r"C:\$Recycle.Bin\{sid}\$IAB12CD.txt"
+            )))
         );
         assert!(info_path_for(&id, None).is_some());
         for bad in [
@@ -514,7 +533,11 @@ mod tests {
             format!(r"C:\nested\$Recycle.Bin\{sid}\$RAB12CD.txt"),
             r"C:\Users\me\Documents\secret.txt".to_string(),
         ] {
-            assert_eq!(info_path_for(&bad, Some(sid)), None, "{bad} should be refused");
+            assert_eq!(
+                info_path_for(&bad, Some(sid)),
+                None,
+                "{bad} should be refused"
+            );
         }
     }
 

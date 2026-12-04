@@ -12,9 +12,13 @@
 //! workstation drop the hook the same way, so it is installed again there.
 //!
 //! Windows removes a hook that misses the timeout without telling the owner,
-//! and the handle still looks valid. Keyboard Raw Input keeps arriving at the
-//! session window either way, so keys seen there but not here mean the hook
-//! is gone.
+//! and the handle still looks valid. Installing another hook on that same
+//! thread can succeed and still never be called, so a dead hook, a session
+//! unlock, or a wake starts a new thread. Keyboard Raw Input keeps arriving
+//! at the session window either way, so keys seen there but not here mean
+//! the hook is gone. The window is a real hidden window: a message-only
+//! window does not receive unlock or wake notifications, and installing a
+//! hook while the secure desktop is up leaves it deaf after unlock.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -76,6 +80,12 @@ pub struct HookState {
     last_hook_key_ms: AtomicU64,
     /// Last physical key-down that arrived as Raw Input.
     last_raw_key_ms: AtomicU64,
+    /// Last key event this hook handled. A long gap means a key-up on the
+    /// lock screen never arrived, so tracked modifiers are cleared.
+    last_event_ms: AtomicU64,
+    /// The interactive desktop is locked. A hook installed then stays bound
+    /// to the secure desktop and does not see keys after unlock.
+    session_locked: AtomicBool,
     health: Mutex<HealthLog>,
 }
 
@@ -130,6 +140,8 @@ impl HookState {
             modifiers: AtomicU16::new(0),
             last_hook_key_ms: AtomicU64::new(0),
             last_raw_key_ms: AtomicU64::new(0),
+            last_event_ms: AtomicU64::new(0),
+            session_locked: AtomicBool::new(false),
             health: Mutex::new(HealthLog::default()),
         }
     }
@@ -162,9 +174,6 @@ impl HookState {
             log.last_install_error = error;
             log.last_rehook_reason = Some(reason.name());
             log.last_rehook_ms = now_ms();
-        }
-        if reason == Rehook::Timer {
-            return;
         }
         let Some(app) = self.app.lock().ok().and_then(|slot| slot.clone()) else {
             return;
@@ -253,7 +262,6 @@ impl HookState {
 #[cfg_attr(not(windows), allow(dead_code))]
 enum Rehook {
     Start,
-    Timer,
     Session,
     Resume,
     Missing,
@@ -265,7 +273,6 @@ impl Rehook {
     fn name(self) -> &'static str {
         match self {
             Rehook::Start => "start",
-            Rehook::Timer => "timer",
             Rehook::Session => "session",
             Rehook::Resume => "resume",
             Rehook::Missing => "missing",
@@ -325,9 +332,10 @@ const INJECT_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 #[cfg(windows)]
 const REHOOK_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 2;
 #[cfg(windows)]
-const REHOOK_EVERY: u32 = 10;
-#[cfg(windows)]
 const TIMER_ID: usize = 1;
+/// Longer than a pause while Shift is held, shorter than leaving the machine.
+#[cfg(windows)]
+const MODIFIER_GAP_MS: u64 = 8_000;
 
 #[cfg(windows)]
 struct ThreadCount<'a>(&'a HookState);
@@ -379,8 +387,10 @@ fn run(state: Arc<HookState>, reason: Rehook) {
     };
     let window = open_session_window();
     let thread_timer = window.is_none() && arm_thread_timer();
-    let mut ticks = 0u32;
     let mut message = MSG::default();
+    // A dead hook is left behind on purpose. The next thread installs a new one
+    // only after this one has unhooked, so the two never both swallow a key.
+    let mut restart: Option<Rehook> = None;
     unsafe {
         loop {
             let status = GetMessageW(&mut message, None, 0, 0);
@@ -395,6 +405,12 @@ fn run(state: Arc<HookState>, reason: Rehook) {
             if state.thread_id.load(Ordering::SeqCst) != my_id {
                 break;
             }
+            if message.message == windows::Win32::UI::WindowsAndMessaging::WM_WTSSESSION_CHANGE
+                && message.wParam.0 as u32
+                    == windows::Win32::UI::WindowsAndMessaging::WTS_SESSION_LOCK
+            {
+                state.session_locked.store(true, Ordering::SeqCst);
+            }
             let dead = hook_looks_dead(
                 state.last_raw_key_ms.load(Ordering::Relaxed),
                 state.last_hook_key_ms.load(Ordering::Relaxed),
@@ -404,9 +420,18 @@ fn run(state: Arc<HookState>, reason: Rehook) {
                 message.wParam.0,
                 !hook.is_invalid(),
                 dead,
-                &mut ticks,
+                state.session_locked.load(Ordering::SeqCst),
             ) {
-                reinstall(&state, &mut hook, reason);
+                // A missing handle was never installed, so this thread can try
+                // again. Anything Windows may have removed has to move to a new thread.
+                if reason == Rehook::Missing {
+                    reinstall(&state, &mut hook, reason);
+                } else {
+                    state.session_locked.store(false, Ordering::SeqCst);
+                    flush_jobs(&state);
+                    restart = Some(reason);
+                    break;
+                }
             }
             if message.message != INJECT_MESSAGE {
                 let _ = TranslateMessage(&message);
@@ -423,11 +448,23 @@ fn run(state: Arc<HookState>, reason: Rehook) {
         }
         state.swapping.store(false, Ordering::SeqCst);
         if let Some(hwnd) = window {
+            let raw = hwnd.0 as isize;
+            if SESSION_HWND.load(Ordering::SeqCst) == raw {
+                SESSION_HWND.store(0, Ordering::SeqCst);
+            }
             let _ = KillTimer(Some(hwnd), TIMER_ID);
             let _ = windows::Win32::System::RemoteDesktop::WTSUnRegisterSessionNotification(hwnd);
             let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
         } else if thread_timer {
             let _ = KillTimer(None, TIMER_ID);
+        }
+    }
+    if let Some(reason) = restart {
+        if !state.stopped.load(Ordering::SeqCst) {
+            let next = Arc::clone(&state);
+            let _ = std::thread::Builder::new()
+                .name("expansion-hook".into())
+                .spawn(move || run(next, reason));
         }
     }
 }
@@ -441,6 +478,8 @@ fn watch(state: Arc<HookState>) {
         if state.stopped.load(Ordering::SeqCst) {
             return;
         }
+        // Desktop switches drop the keyboard watch without a focus event.
+        sync_raw_keyboard();
         let beat = state.beat.load(Ordering::Relaxed);
         if beat != seen {
             seen = beat;
@@ -539,22 +578,28 @@ fn bring_back(window: isize) -> bool {
     false
 }
 
-/// A live hook is replaced on a slow timer. A missing hook, or one Windows
-/// removed while keys kept arriving, is replaced on the next tick. Unlock and
-/// resume ask for a replacement immediately.
+/// A missing hook is installed again on this thread. Unlock, wake, and a hook
+/// Windows removed are handled by leaving this thread. Nothing is installed
+/// while the session is locked.
 #[cfg(windows)]
 fn hook_needs_reinstall(
     message: u32,
     wparam: usize,
     hook_up: bool,
     dead: bool,
-    ticks: &mut u32,
+    session_locked: bool,
 ) -> Option<Rehook> {
     use windows::Win32::UI::WindowsAndMessaging::{
-        WM_TIMER, WM_WTSSESSION_CHANGE, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_UNLOCK,
+        PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, WM_POWERBROADCAST, WM_TIMER,
+        WM_WTSSESSION_CHANGE, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_UNLOCK,
     };
     if message == REHOOK_MESSAGE {
         return Some(Rehook::Resume);
+    }
+    if message == WM_POWERBROADCAST {
+        let event = wparam as u32;
+        let back = event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND;
+        return back.then_some(Rehook::Resume);
     }
     if message == WM_WTSSESSION_CHANGE {
         let event = wparam as u32;
@@ -563,22 +608,24 @@ fn hook_needs_reinstall(
             || event == WTS_REMOTE_CONNECT;
         return back.then_some(Rehook::Session);
     }
-    if message != WM_TIMER {
+    if message != WM_TIMER || session_locked {
         return None;
     }
-    *ticks = ticks.wrapping_add(1);
     if !hook_up {
         return Some(Rehook::Missing);
     }
-    if dead {
-        return Some(Rehook::DeadHook);
-    }
-    (*ticks % REHOOK_EVERY == 0).then_some(Rehook::Timer)
+    dead.then_some(Rehook::DeadHook)
+}
+
+/// The previous key was long enough ago that a release may have been lost.
+#[cfg(windows)]
+fn modifier_gap_expired(last_ms: u64, now_ms: u64) -> bool {
+    last_ms != 0 && now_ms.saturating_sub(last_ms) > MODIFIER_GAP_MS
 }
 
 /// Raw Input saw a physical key that the hook callback never did.
 #[cfg(windows)]
-const DEAD_HOOK_GRACE_MS: u64 = 500;
+const DEAD_HOOK_GRACE_MS: u64 = 1_500;
 
 #[cfg(windows)]
 fn hook_looks_dead(last_raw_key_ms: u64, last_hook_key_ms: u64) -> bool {
@@ -593,11 +640,9 @@ fn reinstall(
 ) {
     use windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx;
     state.swapping.store(true, Ordering::SeqCst);
-    // A periodic swap misses nothing. Any other reason may have lost key-ups.
-    if reason != Rehook::Timer {
-        reset_modifiers(state);
-        clear_matcher(state);
-    }
+    // The handle was missing, so a key-up during the gap never arrived.
+    reset_modifiers(state);
+    clear_matcher(state);
     let result = unsafe {
         if !hook.is_invalid() {
             let _ = UnhookWindowsHookEx(*hook);
@@ -678,8 +723,8 @@ fn open_session_window() -> Option<windows::Win32::Foundation::HWND> {
         NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CS_HREDRAW, CreateWindowExW, DefWindowProcW, HWND_MESSAGE, RegisterClassW, SetTimer,
-        WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPED,
+        CS_HREDRAW, CreateWindowExW, DefWindowProcW, RegisterClassW, SetTimer, WNDCLASSW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
     use windows::core::w;
 
@@ -715,16 +760,18 @@ fn open_session_window() -> Option<windows::Win32::Foundation::HWND> {
     });
 
     unsafe {
+        // A message-only window never receives unlock or wake notifications.
+        // This one stays hidden and out of Alt-Tab, and it cannot take focus.
         let hwnd = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             w!("ce-desktop-tools-expansion"),
             w!("expansion"),
-            WS_OVERLAPPED,
+            WS_POPUP,
             0,
             0,
             0,
             0,
-            Some(HWND_MESSAGE),
+            None,
             None,
             None,
             None,
@@ -828,6 +875,9 @@ fn note_raw_input(lparam: windows::Win32::Foundation::LPARAM) {
     {
         return;
     }
+    // Lock-screen keys do not arrive here. A key means the interactive desktop
+    // is back, so a missed unlock notification must not keep recovery off.
+    state.session_locked.store(false, Ordering::Relaxed);
     state.last_raw_key_ms.store(now_ms(), Ordering::Relaxed);
 }
 
@@ -883,6 +933,14 @@ unsafe extern "system" fn hook_proc(
     }
     let info =
         unsafe { &*(lparam.0 as *const windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT) };
+    let now = now_ms();
+    let previous = state.last_event_ms.swap(now, Ordering::Relaxed);
+    // Win+L (and the lock screen itself) swallows the key-up. Until that bit is
+    // cleared, every later key looks like a shortcut and expansion never fires.
+    if modifier_gap_expired(previous, now) {
+        reset_modifiers(state);
+        clear_matcher(state);
+    }
     // Injected modifiers count too, or a tool that releases one would leave it held here.
     track_modifier(state, info.vkCode as u16, down);
     if up {
@@ -1480,31 +1538,23 @@ mod tests {
     fn the_hook_is_replaced_after_unlock_and_when_it_is_gone() {
         use super::{Rehook, hook_needs_reinstall};
         use windows::Win32::UI::WindowsAndMessaging::{
-            WM_KEYDOWN, WM_TIMER, WM_WTSSESSION_CHANGE, WTS_CONSOLE_CONNECT, WTS_SESSION_LOCK,
-            WTS_SESSION_UNLOCK,
+            PBT_APMRESUMEAUTOMATIC, WM_KEYDOWN, WM_POWERBROADCAST, WM_TIMER, WM_WTSSESSION_CHANGE,
+            WTS_CONSOLE_CONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
         };
-        let mut ticks = 0u32;
-        for _ in 0..9 {
-            assert_eq!(
-                hook_needs_reinstall(WM_TIMER, 1, true, false, &mut ticks),
-                None
-            );
-        }
+        assert_eq!(hook_needs_reinstall(WM_TIMER, 1, true, false, false), None);
         assert_eq!(
-            hook_needs_reinstall(WM_TIMER, 1, true, false, &mut ticks),
-            Some(Rehook::Timer)
-        );
-        assert_eq!(
-            hook_needs_reinstall(WM_TIMER, 1, false, false, &mut ticks),
+            hook_needs_reinstall(WM_TIMER, 1, false, false, false),
             Some(Rehook::Missing)
         );
+        // The secure desktop is up. Installing now would not see keys after unlock.
+        assert_eq!(hook_needs_reinstall(WM_TIMER, 1, false, true, true), None);
         assert_eq!(
             hook_needs_reinstall(
                 WM_WTSSESSION_CHANGE,
                 WTS_SESSION_UNLOCK as usize,
                 true,
                 false,
-                &mut ticks
+                true
             ),
             Some(Rehook::Session)
         );
@@ -1514,7 +1564,7 @@ mod tests {
                 WTS_CONSOLE_CONNECT as usize,
                 true,
                 false,
-                &mut ticks
+                false
             ),
             Some(Rehook::Session)
         );
@@ -1524,16 +1574,26 @@ mod tests {
                 WTS_SESSION_LOCK as usize,
                 true,
                 false,
-                &mut ticks
+                false
             ),
             None
         );
         assert_eq!(
-            hook_needs_reinstall(super::REHOOK_MESSAGE, 0, true, false, &mut ticks),
+            hook_needs_reinstall(super::REHOOK_MESSAGE, 0, true, false, false),
             Some(Rehook::Resume)
         );
         assert_eq!(
-            hook_needs_reinstall(WM_KEYDOWN, 0, false, true, &mut ticks),
+            hook_needs_reinstall(
+                WM_POWERBROADCAST,
+                PBT_APMRESUMEAUTOMATIC as usize,
+                true,
+                false,
+                false
+            ),
+            Some(Rehook::Resume)
+        );
+        assert_eq!(
+            hook_needs_reinstall(WM_KEYDOWN, 0, false, true, false),
             None
         );
     }
@@ -1548,15 +1608,19 @@ mod tests {
         assert!(!hook_looks_dead(10_004, 10_000));
         // No keys at all since the hook was installed.
         assert!(!hook_looks_dead(0, 10_000));
-        let mut ticks = 0u32;
         assert_eq!(
-            hook_needs_reinstall(WM_TIMER, 1, true, true, &mut ticks),
+            hook_needs_reinstall(WM_TIMER, 1, true, true, false),
             Some(Rehook::DeadHook)
         );
-        assert_eq!(
-            hook_needs_reinstall(WM_TIMER, 1, true, false, &mut ticks),
-            None
-        );
+        assert_eq!(hook_needs_reinstall(WM_TIMER, 1, true, false, false), None);
+    }
+
+    #[test]
+    fn a_pause_drops_modifiers_lost_while_the_screen_was_locked() {
+        use super::{MODIFIER_GAP_MS, modifier_gap_expired};
+        assert!(!modifier_gap_expired(0, 60_000));
+        assert!(!modifier_gap_expired(10_000, 10_000 + MODIFIER_GAP_MS));
+        assert!(modifier_gap_expired(10_000, 10_000 + MODIFIER_GAP_MS + 1));
     }
 
     #[test]

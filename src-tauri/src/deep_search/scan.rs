@@ -256,7 +256,13 @@ fn consider_file(session: &Session, dir: &Path, path: &Path, name: &str) {
     }
     let name_counts = session.targets.file_name;
     let path_counts = session.targets.file_path;
-    if name_counts && session.query.words.iter().all(|word| contains_ci(name, word)) {
+    if name_counts
+        && session
+            .query
+            .words
+            .iter()
+            .all(|word| contains_ci(name, word))
+    {
         session.record(hit(path, name, false, MatchKind::Name, None, None));
         return;
     }

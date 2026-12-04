@@ -432,12 +432,7 @@ mod tests {
     fn names(paths: &[PathBuf]) -> Vec<String> {
         let mut names: Vec<String> = paths
             .iter()
-            .map(|path| {
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         names.sort();
         names

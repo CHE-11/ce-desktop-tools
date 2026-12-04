@@ -158,10 +158,12 @@ pub fn preview(paths: &[String], guard: &Guard) -> ShredPreview {
     for path in top_level(paths) {
         let entry = crate::storage::walk::stat(&path);
         let exists = entry.is_some();
-        let folder = entry.as_ref().is_some_and(|entry| entry.is_dir() && !entry.is_reparse());
-        let refusal = guard.refusal(&path, false).or_else(|| {
-            (!exists).then(|| format!("{path} was not found."))
-        });
+        let folder = entry
+            .as_ref()
+            .is_some_and(|entry| entry.is_dir() && !entry.is_reparse());
+        let refusal = guard
+            .refusal(&path, false)
+            .or_else(|| (!exists).then(|| format!("{path} was not found.")));
         let (size, files) = if exists && refusal.is_none() {
             crate::storage::walk::measure(&path)
         } else {
@@ -264,7 +266,11 @@ pub fn shred(
 
 /// Shreds `path` and everything under it. Returns whether it is gone. A
 /// junction or symlink is removed as a link and its target is left alone.
-fn shred_tree<F: FnMut(&ShredProgress)>(path: &Path, plan: &[Pattern], job: &mut Job<'_, F>) -> bool {
+fn shred_tree<F: FnMut(&ShredProgress)>(
+    path: &Path,
+    plan: &[Pattern],
+    job: &mut Job<'_, F>,
+) -> bool {
     if job.cancelled() {
         return false;
     }
@@ -716,7 +722,10 @@ mod tests {
     fn guarded_and_missing_paths_are_refused() {
         let cancel = AtomicBool::new(false);
         let result = shred(
-            &[r"C:\Windows\System32".into(), r"C:\no\such\ce-shred-file".into()],
+            &[
+                r"C:\Windows\System32".into(),
+                r"C:\no\such\ce-shred-file".into(),
+            ],
             1,
             &guard(),
             &cancel,
@@ -734,7 +743,10 @@ mod tests {
             r"D:\a\".to_string(),
             r"D:\other.txt".to_string(),
         ];
-        assert_eq!(top_level(&paths), vec![r"D:\a".to_string(), r"D:\other.txt".to_string()]);
+        assert_eq!(
+            top_level(&paths),
+            vec![r"D:\a".to_string(), r"D:\other.txt".to_string()]
+        );
     }
 
     #[cfg(windows)]
@@ -755,7 +767,13 @@ mod tests {
             .unwrap();
         assert!(status.status.success());
         let cancel = AtomicBool::new(false);
-        let result = shred(&[victim.to_string_lossy().into_owned()], 1, &guard(), &cancel, |_| {});
+        let result = shred(
+            &[victim.to_string_lossy().into_owned()],
+            1,
+            &guard(),
+            &cancel,
+            |_| {},
+        );
         let kept = std::fs::read(target.join("keep.txt")).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(result.shredded, 1);
@@ -774,7 +792,13 @@ mod tests {
         std::fs::write(PathBuf::from(stream), b"hidden data").unwrap();
         let streams = named_streams(&file);
         let cancel = AtomicBool::new(false);
-        let result = shred(&[file.to_string_lossy().into_owned()], 1, &guard(), &cancel, |_| {});
+        let result = shred(
+            &[file.to_string_lossy().into_owned()],
+            1,
+            &guard(),
+            &cancel,
+            |_| {},
+        );
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(streams.len(), 1);
         assert_eq!(streams[0].1, 11);

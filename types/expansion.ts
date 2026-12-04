@@ -12,7 +12,7 @@ export type Snippet = {
 export type ExpansionHookHealth = {
   installs: number;
   lastInstallError: string | null;
-  lastRehookReason: "start" | "timer" | "session" | "resume" | "missing" | "deadHook" | "stall" | null;
+  lastRehookReason: "start" | "session" | "resume" | "missing" | "deadHook" | "stall" | null;
   lastRehookMs: number | null;
   lastHookKeyMs: number | null;
 };

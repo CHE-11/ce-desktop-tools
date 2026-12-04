@@ -996,6 +996,9 @@ pub fn run() {
                     api.prevent_close();
                     // The vault stays unlocked in the tray. It locks on quit, a manual lock, or after the lock time in settings.
                     let _ = window.hide();
+                    // Hiding does not always deliver a focus event, which left the
+                    // keyboard watch off and expansion unable to notice a dead hook.
+                    expansion::sync_raw_keyboard();
                 }
                 WindowEvent::Focused(_) => expansion::sync_raw_keyboard(),
                 _ => {}

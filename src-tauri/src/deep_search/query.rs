@@ -239,7 +239,11 @@ mod tests {
     fn parse_rejects_a_blank_search_or_an_ignore_rule() {
         assert!(parse("   ").is_err());
         assert!(parse("!/node_modules !*.log").is_err());
-        assert!(parse("invoice !cache").unwrap_err().contains("Ignore panel"));
+        assert!(
+            parse("invoice !cache")
+                .unwrap_err()
+                .contains("Ignore panel")
+        );
         assert!(parse("invoice :!/dist").is_err());
     }
 
