@@ -253,8 +253,8 @@ const ACTIONS: &[Entry] = &[
     },
     Entry {
         id: "megaclip",
-        title: "Run MegaClip",
-        keywords: "clipboard script",
+        title: "MegaClip on or off",
+        keywords: "clipboard snippets paste ring",
     },
     Entry {
         id: "folder-rules-run",
@@ -615,9 +615,16 @@ fn run_action(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
             Ok(None)
         }
         "megaclip" => {
-            crate::megaclip_script::start()?;
-            hide(app);
-            Ok(None)
+            let megaclip = app
+                .try_state::<crate::megaclip::MegaClip>()
+                .ok_or_else(|| "MegaClip is not running.".to_string())?;
+            let on = megaclip.toggle()?;
+            let message = if on {
+                "MegaClip is on."
+            } else {
+                "MegaClip is off."
+            };
+            Ok(Some(message.into()))
         }
         "folder-rules-run" => {
             let rules = app

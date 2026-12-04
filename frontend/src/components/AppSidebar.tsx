@@ -5,6 +5,7 @@ import {
   Calculator,
   Cat,
   Clipboard,
+  ClipboardList,
   Eraser,
   FileCog,
   FilePen,
@@ -36,7 +37,6 @@ import { TOOLS, type ToolId } from "../lib/tools";
 import { CheckMegaRunning } from "./Actions/CheckMegaRunning";
 import { ColorPickerAction } from "./Actions/ColorPicker.action";
 import { RestartExplorer } from "./Actions/RestartExplorer.action";
-import { RunMegaClip } from "./Actions/RunMegaClip.action";
 import { ScreenRulerAction } from "./Actions/ScreenRuler.action";
 import { StayAwake } from "./Actions/StayAwake.action";
 
@@ -68,6 +68,7 @@ const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   "color-picker": Pipette,
   record: Video,
   present: Presentation,
+  megaclip: ClipboardList,
 };
 
 const MENU_CHILDREN = {
@@ -356,7 +357,6 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
           <StayAwake />
           <ColorPickerAction />
           <ScreenRulerAction />
-          <RunMegaClip />
           <RestartExplorer />
         </div>
       </aside>

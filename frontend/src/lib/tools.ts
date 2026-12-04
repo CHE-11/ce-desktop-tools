@@ -26,6 +26,7 @@ export const TOOLS = [
   { id: "color-picker", label: "Color Picker", lockable: false },
   { id: "record", label: "Record", lockable: false },
   { id: "present", label: "Present", lockable: false },
+  { id: "megaclip", label: "MegaClip", lockable: false },
 ] as const;
 
 export type ToolId = (typeof TOOLS)[number]["id"];

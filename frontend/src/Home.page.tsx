@@ -46,6 +46,7 @@ import { VaultLockDialog } from "./components/Dialogs/VaultLockDialog";
 import { ColorPicker } from "./components/Modules/ColorPicker/ColorPicker";
 import { Launcher } from "./components/Modules/Launcher/Launcher";
 import { ScreenRuler } from "./components/Modules/ScreenRuler/ScreenRuler";
+import { MegaClip } from "./components/Modules/MegaClip/MegaClip";
 import { Present } from "./components/Modules/Present/Present";
 import { Record } from "./components/Modules/Record/Record";
 
@@ -360,6 +361,7 @@ export function HomePage() {
           {tool === "color-picker" ? <ColorPicker /> : null}
           {tool === "record" ? <Record /> : null}
           {tool === "present" ? <Present /> : null}
+          {tool === "megaclip" ? <MegaClip /> : null}
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {tool === "processes" ? <Processes /> : null}
           {tool === "startup-apps" ? <StartupApps /> : null}

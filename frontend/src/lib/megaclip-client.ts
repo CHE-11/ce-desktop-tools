@@ -1,13 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MegaClipSettings, MegaClipState } from "../../../types/megaclip";
 
-export function megaclipRunning() {
-  return invoke<boolean>("megaclip_running");
+export function megaclipState() {
+  return invoke<MegaClipState>("megaclip_state");
 }
 
-export function runMegaClip() {
-  return invoke<void>("run_megaclip");
+export function megaclipSave(settings: MegaClipSettings) {
+  return invoke<MegaClipState>("megaclip_save", { settings });
 }
 
-export function stopMegaClip() {
-  return invoke<void>("stop_megaclip");
+export function megaclipClear() {
+  return invoke<MegaClipState>("megaclip_clear");
+}
+
+export function megaclipSelect(index: number) {
+  return invoke<MegaClipState>("megaclip_select", { index });
+}
+
+export function megaclipRemove(index: number) {
+  return invoke<MegaClipState>("megaclip_remove", { index });
 }

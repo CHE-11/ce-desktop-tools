@@ -18,7 +18,7 @@ mod folder_rules;
 mod hotkeys;
 mod launcher;
 mod mega_sync;
-mod megaclip_script;
+mod megaclip;
 mod misspell;
 mod overlay;
 mod pantherbar;
@@ -116,6 +116,9 @@ fn save_app_settings(
     }
     if let Some(present) = app.try_state::<present::Present>() {
         present.reload();
+    }
+    if let Some(megaclip) = app.try_state::<megaclip::MegaClip>() {
+        megaclip.reload();
     }
     Ok(saved)
 }
@@ -277,8 +280,37 @@ fn app_executable() -> Result<String, String> {
 }
 
 #[tauri::command]
-fn megaclip_running() -> bool {
-    megaclip_script::running()
+fn megaclip_state(megaclip: tauri::State<'_, megaclip::MegaClip>) -> megaclip::MegaClipState {
+    megaclip.state()
+}
+
+#[tauri::command]
+fn megaclip_save(
+    megaclip: tauri::State<'_, megaclip::MegaClip>,
+    settings: megaclip::MegaClipFile,
+) -> Result<megaclip::MegaClipState, String> {
+    megaclip.save(settings)
+}
+
+#[tauri::command]
+fn megaclip_clear(megaclip: tauri::State<'_, megaclip::MegaClip>) -> megaclip::MegaClipState {
+    megaclip.clear()
+}
+
+#[tauri::command]
+fn megaclip_select(
+    megaclip: tauri::State<'_, megaclip::MegaClip>,
+    index: usize,
+) -> Result<megaclip::MegaClipState, String> {
+    megaclip.select(index)
+}
+
+#[tauri::command]
+fn megaclip_remove(
+    megaclip: tauri::State<'_, megaclip::MegaClip>,
+    index: usize,
+) -> Result<megaclip::MegaClipState, String> {
+    megaclip.remove(index)
 }
 
 #[tauri::command]
@@ -294,16 +326,6 @@ fn mega_sync_running() -> bool {
 #[tauri::command]
 fn set_mega_sync_watch(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
     mega_sync::set(&app, on)
-}
-
-#[tauri::command]
-fn run_megaclip() -> Result<(), String> {
-    megaclip_script::start()
-}
-
-#[tauri::command]
-fn stop_megaclip() -> Result<(), String> {
-    megaclip_script::stop()
 }
 
 #[tauri::command]
@@ -1070,6 +1092,7 @@ pub fn run() {
             app.manage(color_picker::ColorPicker::start(app.handle().clone()));
             app.manage(record::Record::start(app.handle().clone()));
             app.manage(present::Present::start(app.handle().clone()));
+            app.manage(megaclip::MegaClip::start(app.handle().clone()));
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(storage::Storage::default());
@@ -1086,14 +1109,6 @@ pub fn run() {
                     let _ = window.show();
                 }
             }
-            // The script looks for its own process, so this does not open a second copy.
-            let _ = std::thread::Builder::new()
-                .name("megaclip-script".into())
-                .spawn(|| {
-                    if let Err(error) = megaclip_script::start() {
-                        eprintln!("ce-desktop-tools could not start MegaClip: {error}");
-                    }
-                });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1108,9 +1123,11 @@ pub fn run() {
             app_executable,
             reveal_path,
             open_url,
-            megaclip_running,
-            run_megaclip,
-            stop_megaclip,
+            megaclip_state,
+            megaclip_save,
+            megaclip_clear,
+            megaclip_select,
+            megaclip_remove,
             mega_sync_watch,
             mega_sync_running,
             set_mega_sync_watch,
@@ -1306,6 +1323,9 @@ pub fn run() {
                     terminals.kill_all();
                 }
                 always_on_top::unpin_all();
+                if let Some(megaclip) = app.try_state::<megaclip::MegaClip>() {
+                    megaclip.shutdown();
+                }
                 record::abandon();
                 present::shutdown();
                 if let Some(search) = app.try_state::<deep_search::DeepSearch>() {

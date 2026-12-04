@@ -216,6 +216,8 @@ struct PortableFile {
     storage: crate::storage::StorageFile,
     #[serde(default)]
     deep_search: crate::deep_search::DeepSearchFile,
+    #[serde(default)]
+    mega_clip: crate::megaclip::MegaClipFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -322,6 +324,7 @@ impl Default for PortableFile {
             present: crate::present::PresentFile::default(),
             storage: crate::storage::StorageFile::default(),
             deep_search: crate::deep_search::DeepSearchFile::default(),
+            mega_clip: crate::megaclip::MegaClipFile::default(),
         }
     }
 }
@@ -680,6 +683,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("deepSearch")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        mega_clip: settings
+            .get("megaClip")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -713,6 +720,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("present", json!(file.present));
     store.set("storage", json!(file.storage));
     store.set("deepSearch", json!(file.deep_search));
+    store.set("megaClip", json!(file.mega_clip));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -878,6 +886,7 @@ impl PortableFile {
         self.present.normalize();
         self.storage.normalize();
         self.deep_search.normalize();
+        self.mega_clip.normalize();
     }
 }
 
@@ -932,6 +941,24 @@ pub fn save_present(
     next.normalize();
     let saved = next.clone();
     save_section(app, move |file| file.present = next)?;
+    Ok(saved)
+}
+
+pub fn load_mega_clip(app: &AppHandle) -> Result<crate::megaclip::MegaClipFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.mega_clip;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_mega_clip(
+    app: &AppHandle,
+    mut next: crate::megaclip::MegaClipFile,
+) -> Result<crate::megaclip::MegaClipFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.mega_clip = next)?;
     Ok(saved)
 }
 
@@ -1371,6 +1398,7 @@ mod tests {
         assert!(loaded.storage.exclude.is_empty());
         assert!(loaded.deep_search.ignore.is_empty());
         assert!(loaded.deep_search.show_ignore);
+        assert_eq!(loaded.mega_clip, crate::megaclip::MegaClipFile::default());
         assert!(
             loaded
                 .color_picker
@@ -1400,6 +1428,8 @@ mod tests {
         next.storage.exclude = "node_modules/\r\n*.iso".into();
         next.deep_search.ignore = "node_modules/\r\n*.log".into();
         next.deep_search.show_ignore = true;
+        next.mega_clip.restore_delay_ms = 300;
+        next.mega_clip.show_tips = false;
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1436,6 +1466,9 @@ mod tests {
         assert_eq!(saved.always_on_top.border_thickness, 4);
         assert_eq!(saved.screen_ruler.pixel_tolerance, 12);
         assert!(saved.color_picker.show_color_name);
+        assert!(raw.contains("\"megaClip\""));
+        assert_eq!(saved.mega_clip.restore_delay_ms, 300);
+        assert!(!saved.mega_clip.show_tips);
         let again = saved.clone().normalize();
         assert_eq!(again, saved);
 
