@@ -594,24 +594,39 @@ pub async fn shred_measure(app: AppHandle, paths: Vec<String>) -> Result<ShredPr
     blocking(move || Ok(preview(&paths, &crate::storage::commands::guard(&app)))).await
 }
 
+/// Runs `job` while no other shred can start. `job` gets the cancel flag and
+/// the removal guard. Call it from a blocking thread.
+pub(crate) fn exclusive<T>(
+    app: &AppHandle,
+    job: impl FnOnce(&AtomicBool, &Guard) -> T,
+) -> Result<T, String> {
+    let shredder = tauri::Manager::state::<Shredder>(app);
+    if shredder
+        .busy
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err("A shred is already running.".into());
+    }
+    shredder.cancel.store(false, Ordering::Relaxed);
+    let guard = crate::storage::commands::guard(app);
+    let result = job(&shredder.cancel, &guard);
+    shredder.busy.store(false, Ordering::Release);
+    Ok(result)
+}
+
+pub(crate) fn emit_progress(app: &AppHandle, progress: &ShredProgress) {
+    let _ = app.emit("shred-progress", progress);
+}
+
 #[tauri::command]
 pub async fn shred_paths(app: AppHandle, request: ShredRequest) -> Result<ShredResult, String> {
     blocking(move || {
-        let shredder = tauri::Manager::state::<Shredder>(&app);
-        if shredder
-            .busy
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return Err("A shred is already running.".into());
-        }
-        shredder.cancel.store(false, Ordering::Relaxed);
-        let guard = crate::storage::commands::guard(&app);
-        let result = shred(&request.paths, request.passes, &guard, &shredder.cancel, |progress| {
-            let _ = app.emit("shred-progress", progress);
-        });
-        shredder.busy.store(false, Ordering::Release);
-        Ok(result)
+        exclusive(&app, |cancel, guard| {
+            shred(&request.paths, request.passes, guard, cancel, |progress| {
+                emit_progress(&app, progress)
+            })
+        })
     })
     .await
 }

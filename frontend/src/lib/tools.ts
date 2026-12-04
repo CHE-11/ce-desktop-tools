@@ -15,6 +15,7 @@ export const TOOLS = [
   { id: "startup-apps", label: "Startup Apps", lockable: false },
   { id: "storage", label: "Storage Optimizer", lockable: false },
   { id: "bleachbit", label: "BleachBit", lockable: false },
+  { id: "recycle-bin", label: "Recycle Bin", lockable: false },
   { id: "network-explorer", label: "Network Explorer", lockable: false },
   { id: "add-to-desktop", label: "Add to Desktop", lockable: false },
   { id: "file-tools", label: "File Tools", lockable: false },

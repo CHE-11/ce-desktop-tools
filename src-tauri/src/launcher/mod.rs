@@ -174,6 +174,11 @@ const TOOLS: &[Entry] = &[
         keywords: "shred secure delete wipe erase permanently overwrite",
     },
     Entry {
+        id: "recycle-bin",
+        title: "Recycle Bin",
+        keywords: "recycle bin trash deleted restore undelete shred",
+    },
+    Entry {
         id: "network-explorer",
         title: "Network Explorer",
         keywords: "network processes connections foreground background",

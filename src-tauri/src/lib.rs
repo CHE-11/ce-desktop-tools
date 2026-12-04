@@ -26,6 +26,7 @@ mod paste_plain;
 mod present;
 mod processes;
 mod record;
+mod recycle_bin;
 mod rename;
 mod screen_capture;
 mod screen_ruler;
@@ -1260,6 +1261,9 @@ pub fn run() {
             shred::shred_measure,
             shred::shred_paths,
             shred::shred_cancel,
+            recycle_bin::recycle_bin_list,
+            recycle_bin::recycle_bin_shred,
+            recycle_bin::recycle_bin_restore,
             record::commands::record_state,
             record::commands::record_save,
             record::commands::record_targets,

@@ -7,19 +7,15 @@ import { cn } from "../../../lib/cn";
 import { baseName, messageOf, pickedFolderPath } from "../../../lib/message";
 import { formatBytes } from "../../../lib/processes-client";
 import { cancelShred, measureShred, onShredProgress, shredPaths } from "../../../lib/shred-client";
+import { DEFAULT_PASSES, PASS_OPTIONS } from "../../../lib/shred-options";
 import { useConfirm } from "../../../lib/use-confirm";
 import { Button } from "../../Button";
+import { ShredResultPanel } from "../../ShredResultPanel";
 import { formatCount, pathId, plural } from "../StorageOptimizer/storage-format";
-
-const PASS_OPTIONS = [
-  { value: 1, label: "1 pass", hint: "Random bytes" },
-  { value: 3, label: "3 passes", hint: "Zeros, ones, random" },
-  { value: 7, label: "7 passes", hint: "Alternating, then random" },
-] as const;
 
 export function BleachBit() {
   const [items, setItems] = useState<ShredItem[]>([]);
-  const [passes, setPasses] = useState<number>(3);
+  const [passes, setPasses] = useState<number>(DEFAULT_PASSES);
   const [measuring, setMeasuring] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ShredProgress | null>(null);
@@ -243,7 +239,7 @@ export function BleachBit() {
         </p>
       ) : null}
 
-      {result ? <ResultPanel result={result} /> : null}
+      {result ? <ShredResultPanel idPrefix="bleachbit-result" result={result} /> : null}
 
       <div id="bleachbit-queue" className="min-h-0 flex-1 overflow-y-auto">
         {items.length === 0 ? (
@@ -364,49 +360,6 @@ export function BleachBit() {
         </div>
       ) : null}
     </section>
-  );
-}
-
-function ResultPanel({ result }: { result: ShredResult }) {
-  const parts: string[] = [];
-  if (result.files > 0 || result.shredded > 0) {
-    parts.push(`Shredded ${plural(result.files, "file")} (${formatBytes(result.bytes)}).`);
-  }
-  if (result.partial > 0) {
-    parts.push(`${plural(result.partial, "file")} stopped part way through overwriting and were deleted anyway.`);
-  }
-  if (result.cancelled) {
-    parts.push("Cancelled. What was left is still on the list.");
-  }
-  if (result.failedCount > 0) {
-    parts.push(`${plural(result.failedCount, "item")} could not be shredded.`);
-  }
-  const failed = result.failedCount > 0;
-
-  return (
-    <div
-      id="bleachbit-result"
-      className={cn(
-        "border-b px-4 py-2 text-sm",
-        failed ? "border-amber-900/60 bg-amber-950/20 text-amber-200" : "border-emerald-900/60 bg-emerald-950/20 text-emerald-300",
-      )}
-    >
-      <p id="bleachbit-result-summary">{parts.join(" ") || "Nothing needed shredding."}</p>
-      {failed ? (
-        <ul id="bleachbit-result-failures" className="mt-1 max-h-32 overflow-y-auto text-xs text-amber-300/90">
-          {result.failed.map((failure, index) => (
-            <li id={`bleachbit-result-failure-${index}`} key={`${failure.path}-${index}`} className="truncate" title={failure.path}>
-              {failure.path}: {failure.reason}
-            </li>
-          ))}
-          {result.failedCount > result.failed.length ? (
-            <li id="bleachbit-result-failures-more" className="text-amber-300/70">
-              and {formatCount(result.failedCount - result.failed.length)} more
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
-    </div>
   );
 }
 

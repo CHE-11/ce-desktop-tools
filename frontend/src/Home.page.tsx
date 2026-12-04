@@ -24,6 +24,7 @@ import { Processes } from "./components/Modules/Processes/Processes";
 import { StartupApps } from "./components/Modules/StartupApps/StartupApps";
 import { StorageOptimizer } from "./components/Modules/StorageOptimizer/StorageOptimizer";
 import { BleachBit } from "./components/Modules/BleachBit/BleachBit";
+import { RecycleBin } from "./components/Modules/RecycleBin/RecycleBin";
 import { AppCalls } from "./components/Modules/AppCalls/AppCalls";
 import { FileTools } from "./components/Modules/FileTools/FileTools";
 import { DeepSearch } from "./components/Modules/DeepSearch/DeepSearch";
@@ -367,6 +368,7 @@ export function HomePage() {
           {tool === "startup-apps" ? <StartupApps /> : null}
           {tool === "storage" ? <StorageOptimizer /> : null}
           {tool === "bleachbit" ? <BleachBit /> : null}
+          {tool === "recycle-bin" ? <RecycleBin /> : null}
           {tool === "network-explorer" ? <AppCalls /> : null}
           {tool === "file-tools" ? <FileTools /> : null}
           <div id="deep-search-panel" className={tool === "deep-search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
