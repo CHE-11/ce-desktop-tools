@@ -6,7 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { TerminalSettings } from "../../../../../types/app";
-import type { TerminalSession } from "../../../../../types/terminal";
+import type { ShellKind, TerminalSession } from "../../../../../types/terminal";
 import { openUrl } from "../../../lib/app-client";
 import { copyText } from "../../../lib/ascii-client";
 import { cn } from "../../../lib/cn";
@@ -39,12 +39,18 @@ function cssVar(name: string, fallback: string) {
   return value || fallback;
 }
 
-function themeOf(): ITheme {
+/** Command Prompt is black. PowerShell keeps the classic console blue. */
+function shellBackground(shell: ShellKind) {
+  return shell === "cmd" ? "#000000" : "#012456";
+}
+
+function themeOf(shell: ShellKind): ITheme {
+  const background = shellBackground(shell);
   return {
-    background: cssVar("--app-zinc-950", "#09090b"),
+    background,
     foreground: cssVar("--app-zinc-100", "#f4f4f5"),
     cursor: cssVar("--app-sky-400", "#38bdf8"),
-    cursorAccent: cssVar("--app-zinc-950", "#09090b"),
+    cursorAccent: background,
     selectionBackground: "#0284c766",
     black: "#18181b",
     red: cssVar("--app-red-400", "#f87171"),
@@ -237,7 +243,7 @@ export function TerminalView({ ref, session, active, settings, onPaste, onExit, 
       cursorInactiveStyle: "outline",
       scrollback: 10000,
       allowProposedApi: true,
-      theme: themeOf(),
+      theme: themeOf(session.shell),
       rightClickSelectsWord: false,
     });
     const fit = new FitAddon();
@@ -399,12 +405,12 @@ export function TerminalView({ ref, session, active, settings, onPaste, onExit, 
       if (!term) {
         return;
       }
-      term.options.theme = themeOf();
+      term.options.theme = themeOf(session.shell);
       fitRef.current?.fit();
       term.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [active]);
+  }, [active, session.shell]);
 
   useImperativeHandle(ref, () => ({
     focus: () => termRef.current?.focus(),
@@ -457,7 +463,8 @@ export function TerminalView({ ref, session, active, settings, onPaste, onExit, 
   return (
     <div
       id={`terminal-view-${session.id}`}
-      className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden bg-zinc-950 p-2", active ? "flex" : "hidden")}
+      className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden p-2", active ? "flex" : "hidden")}
+      style={{ backgroundColor: shellBackground(session.shell) }}
     >
       <div id={`terminal-host-${session.id}`} ref={hostRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
       {searchOpen ? (
