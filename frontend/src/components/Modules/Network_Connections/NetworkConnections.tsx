@@ -11,7 +11,8 @@ import { Button } from "../../Button";
 const REFRESH_MS = 2000;
 const CONFIRM_MS = 3000;
 const WEB_PORTS = new Set([80, 443, 8080, 8443]);
-const INPUT = "h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-sm text-zinc-100";
+const INPUT =
+  "h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-sm text-zinc-100 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400";
 
 function processQuestion(name: string) {
   return `What is the windows 11 process: ${name}?`;
@@ -24,7 +25,7 @@ function cpuLabel(percent: number | null) {
   return `${percent.toFixed(1)}% CPU`;
 }
 
-export function AppCalls() {
+export function NetworkConnections() {
   const [snapshot, setSnapshot] = useState<AppCallsSnapshot | null>(null);
   const [filter, setFilter] = useState("");
   const [live, setLive] = useState(true);
@@ -95,15 +96,15 @@ export function AppCalls() {
     });
   }, []);
   return (
-    <section id="app-calls-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header id="app-calls-header" className="flex flex-col gap-3 border-b border-zinc-800 px-4 py-3">
-        <div id="app-calls-heading" className="flex items-center gap-2">
-          <Globe id="app-calls-title-icon" className="size-4 text-zinc-400" aria-hidden="true" />
-          <h1 id="app-calls-title" className="text-base font-semibold text-zinc-100">
-            Network Explorer
+    <section id="network-connections-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header id="network-connections-header" className="flex flex-col gap-3 border-b border-zinc-800 px-4 py-3">
+        <div id="network-connections-heading" className="flex items-center gap-2">
+          <Globe id="network-connections-title-icon" className="size-4 text-zinc-400" aria-hidden="true" />
+          <h1 id="network-connections-title" className="text-base font-semibold text-zinc-100">
+            Network - Connections
           </h1>
         </div>
-        <p id="app-calls-summary" className="text-sm text-zinc-400">
+        <p id="network-connections-summary" className="text-sm text-zinc-400">
           Live outbound TCP connections for every process. This is the address and port, not the request URL.
         </p>
         <div id="app-calls-controls" className="flex flex-wrap items-center gap-2">

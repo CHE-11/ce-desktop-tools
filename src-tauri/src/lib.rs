@@ -14,12 +14,14 @@ mod excel;
 mod expansion;
 mod explorer_restart;
 mod file_associations;
+mod firewall;
 mod folder_rules;
 mod hotkeys;
 mod launcher;
 mod mega_sync;
 mod megaclip;
 mod misspell;
+mod network_devices;
 mod overlay;
 mod pantherbar;
 mod paste_plain;
@@ -959,6 +961,98 @@ async fn app_calls() -> Result<app_calls::AppCallsSnapshot, String> {
         .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn firewall_rules() -> Result<Vec<firewall::FirewallRule>, String> {
+    tauri::async_runtime::spawn_blocking(firewall::list)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn firewall_save(rule: firewall::FirewallRule) -> Result<firewall::FirewallRule, String> {
+    tauri::async_runtime::spawn_blocking(move || firewall::save(rule))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn firewall_delete(name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || firewall::delete(&name))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_wifi(scan: bool) -> Result<network_devices::WifiSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || network_devices::wifi_snapshot(scan))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_wifi_connect(
+    request: network_devices::WifiConnectRequest,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || network_devices::wifi_connect(request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_wifi_disconnect(interface_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || network_devices::wifi_disconnect(&interface_id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_bluetooth(
+    inquiry: bool,
+) -> Result<network_devices::BluetoothSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || network_devices::bluetooth_snapshot(inquiry))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_lan() -> Result<network_devices::LanSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(network_devices::lan_snapshot)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_diagnose(
+    request: network_devices::DiagnoseRequest,
+) -> Result<network_devices::DeviceProbe, String> {
+    tauri::async_runtime::spawn_blocking(move || network_devices::diagnose_device(request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_wake(
+    request: network_devices::WakeRequest,
+) -> Result<network_devices::WakeResult, String> {
+    tauri::async_runtime::spawn_blocking(move || network_devices::wake_device(request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_check() -> Result<network_devices::NetworkCheck, String> {
+    tauri::async_runtime::spawn_blocking(network_devices::check_network)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn network_devices_flush_dns() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(network_devices::flush_dns)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The Start menu shortcut has to exist before the process app id, or Windows drops toasts.
@@ -1231,6 +1325,18 @@ pub fn run() {
             startup_apps_set_enabled,
             startup_apps_remove,
             app_calls,
+            firewall_rules,
+            firewall_save,
+            firewall_delete,
+            network_devices_wifi,
+            network_devices_wifi_connect,
+            network_devices_wifi_disconnect,
+            network_devices_bluetooth,
+            network_devices_lan,
+            network_devices_diagnose,
+            network_devices_wake,
+            network_devices_check,
+            network_devices_flush_dns,
             deep_search::deep_search_start,
             deep_search::deep_search_cancel,
             deep_search::deep_search_open,

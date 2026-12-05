@@ -25,7 +25,9 @@ import { StartupApps } from "./components/Modules/StartupApps/StartupApps";
 import { StorageOptimizer } from "./components/Modules/StorageOptimizer/StorageOptimizer";
 import { BleachBit } from "./components/Modules/BleachBit/BleachBit";
 import { RecycleBin } from "./components/Modules/RecycleBin/RecycleBin";
-import { AppCalls } from "./components/Modules/AppCalls/AppCalls";
+import { NetworkFirewall } from "./components/Modules/Network_Firewall/NetworkFirewall";
+import { NetworkConnections } from "./components/Modules/Network_Connections/NetworkConnections";
+import { NetworkDevices } from "./components/Modules/Network_Devices/NetworkDevices";
 import { FileTools } from "./components/Modules/FileTools/FileTools";
 import { DeepSearch } from "./components/Modules/DeepSearch/DeepSearch";
 import { AddToDesktop } from "./components/Modules/AddToDesktop/AddToDesktop";
@@ -369,7 +371,9 @@ export function HomePage() {
           {tool === "storage" ? <StorageOptimizer /> : null}
           {tool === "bleachbit" ? <BleachBit /> : null}
           {tool === "recycle-bin" ? <RecycleBin /> : null}
-          {tool === "network-explorer" ? <AppCalls /> : null}
+          {tool === "network-explorer" ? <NetworkConnections /> : null}
+          {tool === "network-firewall" ? <NetworkFirewall /> : null}
+          {tool === "network-devices" ? <NetworkDevices /> : null}
           {tool === "file-tools" ? <FileTools /> : null}
           <div id="deep-search-panel" className={tool === "deep-search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
             <DeepSearch />

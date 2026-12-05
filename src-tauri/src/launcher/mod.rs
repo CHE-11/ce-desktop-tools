@@ -180,8 +180,18 @@ const TOOLS: &[Entry] = &[
     },
     Entry {
         id: "network-explorer",
-        title: "Network Explorer",
-        keywords: "network processes connections foreground background",
+        title: "Network - Connections",
+        keywords: "network connections processes foreground background tcp",
+    },
+    Entry {
+        id: "network-firewall",
+        title: "Network - Firewall",
+        keywords: "network firewall rules allow block inbound outbound",
+    },
+    Entry {
+        id: "network-devices",
+        title: "Network - Devices",
+        keywords: "network devices wifi bluetooth lan neighbors scan access point",
     },
     Entry {
         id: "file-tools",
