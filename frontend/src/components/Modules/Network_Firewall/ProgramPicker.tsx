@@ -19,6 +19,8 @@ type ProgramPickerProps = {
   program: string;
   onChange: (program: string) => void;
   onError: (message: string) => void;
+  /** Offers "Any program" as the empty choice. */
+  allowAny?: boolean;
 };
 
 const PROGRAM_EXTENSIONS = [".exe", ".bat", ".cmd", ".com"];
@@ -62,7 +64,7 @@ function ProgramGlyph({ id, src }: { id: string; src: string | null }) {
   return <img id={id} src={src} alt="" className="size-4 shrink-0 object-contain" />;
 }
 
-export function ProgramPicker({ id, program, onChange, onError }: ProgramPickerProps) {
+export function ProgramPicker({ id, program, onChange, onError, allowAny = true }: ProgramPickerProps) {
   const [apps, setApps] = useState<DesktopApp[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -106,7 +108,11 @@ export function ProgramPicker({ id, program, onChange, onError }: ProgramPickerP
   const selected = options.find((option) => option.path.toLowerCase() === program.trim().toLowerCase());
   const customIcon = extraIcons.get(program.trim().toLowerCase()) ?? null;
   const selectedIcon = selected?.icon ?? customIcon;
-  const selectedLabel = program.trim() ? (selected?.name ?? fileName(program)) : "Any program";
+  const selectedLabel = program.trim()
+    ? (selected?.name ?? fileName(program))
+    : allowAny
+      ? "Any program"
+      : "Choose a program";
 
   useEffect(() => {
     const path = program.trim();
@@ -253,7 +259,7 @@ export function ProgramPicker({ id, program, onChange, onError }: ProgramPickerP
             aria-label="Programs"
             className="max-h-72 min-h-0 overflow-y-auto overscroll-contain"
           >
-            {needle ? null : (
+            {needle || !allowAny ? null : (
               <button
                 id={`${id}-any`}
                 type="button"

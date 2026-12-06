@@ -1,4 +1,5 @@
 export const TOOLS = [
+  { id: "home", label: "Home", lockable: false },
   { id: "expansion", label: "Text Expansion", lockable: true },
   { id: "clipboard", label: "Clipboard", lockable: true },
   { id: "clip-cleaner", label: "Clip Cleaner", lockable: false },
@@ -19,6 +20,7 @@ export const TOOLS = [
   { id: "network-explorer", label: "Network - Connections", lockable: false },
   { id: "network-firewall", label: "Network - Firewall", lockable: false },
   { id: "network-devices", label: "Network - Devices", lockable: false },
+  { id: "permissions", label: "Permissions", lockable: false },
   { id: "add-to-desktop", label: "Add to Desktop", lockable: false },
   { id: "file-tools", label: "File Tools", lockable: false },
   { id: "deep-search", label: "Deep Search", lockable: false },

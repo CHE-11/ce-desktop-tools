@@ -1,83 +1,13 @@
-import {
-  Activity,
-  Binary,
-  CalendarClock,
-  Calculator,
-  Cat,
-  Clipboard,
-  ClipboardList,
-  Eraser,
-  FileCog,
-  FilePen,
-  Files,
-  FolderSearch,
-  FolderSync,
-  Footprints,
-  Globe,
-  HardDrive,
-  Radio,
-  Keyboard,
-  MonitorDown,
-  Lock,
-  Pin,
-  Pipette,
-  Presentation,
-  Rocket,
-  RulerDimensionLine,
-  Search,
-  Shield,
-  ShieldX,
-  SpellCheck,
-  SquareTerminal,
-  Trash2,
-  Type,
-  Unlock,
-  Video,
-  type LucideIcon,
-} from "lucide-react";
+import { Lock, Unlock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "../lib/cn";
+import { TOOL_ICONS } from "../lib/tool-icons";
 import { TOOLS, type ToolId } from "../lib/tools";
 import { CheckMegaRunning } from "./Actions/CheckMegaRunning";
 import { ColorPickerAction } from "./Actions/ColorPicker.action";
 import { RestartExplorer } from "./Actions/RestartExplorer.action";
 import { ScreenRulerAction } from "./Actions/ScreenRuler.action";
 import { StayAwake } from "./Actions/StayAwake.action";
-
-const TOOL_ICONS: Record<ToolId, LucideIcon> = {
-  expansion: Type,
-  clipboard: Clipboard,
-  "clip-cleaner": Eraser,
-  misspell: SpellCheck,
-  date: CalendarClock,
-  ascii: Binary,
-  calculator: Calculator,
-  "app-shortcuts": Keyboard,
-  rename: FilePen,
-  pantherbar: Cat,
-  launcher: Search,
-  "folder-rules": FolderSync,
-  processes: Activity,
-  "startup-apps": Rocket,
-  storage: HardDrive,
-  bleachbit: ShieldX,
-  "recycle-bin": Trash2,
-  "network-explorer": Globe,
-  "network-firewall": Shield,
-  "network-devices": Radio,
-  "file-tools": Files,
-  "deep-search": FolderSearch,
-  "add-to-desktop": MonitorDown,
-  "file-associations": FileCog,
-  terminal: SquareTerminal,
-  "always-on-top": Pin,
-  "screen-ruler": RulerDimensionLine,
-  "color-picker": Pipette,
-  record: Video,
-  "steps-recorder": Footprints,
-  present: Presentation,
-  megaclip: ClipboardList,
-};
 
 const MENU_CHILDREN = {
   expansion: ["misspell", "date", "ascii"],
@@ -100,7 +30,7 @@ const MIN_WIDTH = 160;
 const MAX_WIDTH = 480;
 const KEYBOARD_STEP = 16;
 
-const TOP_LEVEL_TOOLS = TOOLS.filter((entry) => !CHILD_IDS.has(entry.id));
+const TOP_LEVEL_TOOLS = TOOLS.filter((entry) => entry.id !== "home" && !CHILD_IDS.has(entry.id));
 const EXPANSION_TOOL = TOP_LEVEL_TOOLS.find((entry) => entry.id === "expansion")!;
 const OTHER_TOOLS = TOP_LEVEL_TOOLS.filter((entry) => entry.id !== "expansion").sort((a, b) =>
   a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),

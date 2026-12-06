@@ -194,6 +194,11 @@ const TOOLS: &[Entry] = &[
         keywords: "network devices wifi bluetooth lan neighbors scan access point",
     },
     Entry {
+        id: "permissions",
+        title: "Permissions",
+        keywords: "permissions privacy location microphone camera webcam contacts block",
+    },
+    Entry {
         id: "file-tools",
         title: "File Tools",
         keywords: "pdf image cad convert",

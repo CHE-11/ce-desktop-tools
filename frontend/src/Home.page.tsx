@@ -8,6 +8,7 @@ import { SettingsDialog } from "./components/Dialogs/Settings/SettingsDialog";
 import { UpdateDialog } from "./components/Dialogs/UpdateDialog";
 import { StatusBar } from "./components/StatusBar";
 import { Toolbar } from "./components/Toolbar";
+import { HomePage as HomeModules } from "./components/Modules/HomePage/HomePage";
 import { TextExpansion } from "./components/Modules/TextExpansion/TextExpansion";
 import { CommonMisspells } from "./components/Modules/CommonMisspells/CommonMisspells";
 import { DateExpander } from "./components/Modules/DateExpander/DateExpander";
@@ -28,6 +29,7 @@ import { RecycleBin } from "./components/Modules/RecycleBin/RecycleBin";
 import { NetworkFirewall } from "./components/Modules/Network_Firewall/NetworkFirewall";
 import { NetworkConnections } from "./components/Modules/Network_Connections/NetworkConnections";
 import { NetworkDevices } from "./components/Modules/Network_Devices/NetworkDevices";
+import { Permissions } from "./components/Modules/Permissions/Permissions";
 import { FileTools } from "./components/Modules/FileTools/FileTools";
 import { DeepSearch } from "./components/Modules/DeepSearch/DeepSearch";
 import { AddToDesktop } from "./components/Modules/AddToDesktop/AddToDesktop";
@@ -311,6 +313,7 @@ export function HomePage() {
         onMinimize={() => void minimizeMainWindow()}
         onMaximize={() => void toggleMaximized()}
         maximized={maximized}
+        goToHomePage={() => setTool("home")}
       />
       {error ? (
         <p id="home-error" className="border-b border-red-900 bg-red-950/40 px-4 py-2 text-sm text-red-300">
@@ -320,6 +323,7 @@ export function HomePage() {
       <div id="app-body" className="flex min-h-0 flex-1">
         <AppSidebar tool={tool} locked={expansion.locked} lockSeconds={expansion.lockSeconds} onSelect={setTool} />
         <main id="tool-panel" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {tool === "home" ? <HomeModules locked={expansion.locked} onSelect={setTool} /> : null}
           {tool === "expansion" ? (
             <TextExpansion
               settingsFolder={expansion.settingsFolder}
@@ -376,6 +380,7 @@ export function HomePage() {
           {tool === "network-explorer" ? <NetworkConnections /> : null}
           {tool === "network-firewall" ? <NetworkFirewall /> : null}
           {tool === "network-devices" ? <NetworkDevices /> : null}
+          {tool === "permissions" ? <Permissions /> : null}
           {tool === "file-tools" ? <FileTools /> : null}
           <div id="deep-search-panel" className={tool === "deep-search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
             <DeepSearch />

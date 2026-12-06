@@ -26,6 +26,7 @@ mod overlay;
 mod pantherbar;
 mod paste_plain;
 mod present;
+mod permissions;
 mod processes;
 mod record;
 mod recycle_bin;
@@ -102,6 +103,10 @@ fn save_app_settings(
     }
     if let Some(rules) = app.try_state::<folder_rules::FolderRules>() {
         rules.reload();
+    }
+    if let Some(permissions) = app.try_state::<permissions::Permissions>() {
+        let permissions = permissions.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || permissions.reload());
     }
     if let Some(pin) = app.try_state::<always_on_top::AlwaysOnTop>() {
         pin.reload();
@@ -767,6 +772,71 @@ fn folder_rules_activity(
 }
 
 #[tauri::command]
+async fn permissions_list() -> Result<Vec<permissions::PermissionCapability>, String> {
+    tauri::async_runtime::spawn_blocking(permissions::consent::list)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn permissions_set_capability(
+    capability: String,
+    target: String,
+    allowed: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        permissions::consent::set_capability(&capability, &target, allowed)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn permissions_set_app(capability: String, key: String, allowed: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        permissions::consent::set_app(&capability, &key, allowed)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn permissions_rules(
+    permissions: tauri::State<'_, permissions::Permissions>,
+) -> permissions::PermissionRulesState {
+    permissions.state()
+}
+
+#[tauri::command]
+async fn permissions_save_rule(
+    permissions: tauri::State<'_, permissions::Permissions>,
+    rule: permissions::PermissionRule,
+) -> Result<permissions::PermissionRulesState, String> {
+    let permissions = permissions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || permissions.save_rule(rule))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn permissions_delete_rule(
+    permissions: tauri::State<'_, permissions::Permissions>,
+    id: String,
+) -> Result<permissions::PermissionRulesState, String> {
+    let permissions = permissions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || permissions.delete_rule(&id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn permissions_activity(
+    permissions: tauri::State<'_, permissions::Permissions>,
+) -> Vec<permissions::BlockEvent> {
+    permissions.activity()
+}
+
+#[tauri::command]
 async fn file_assoc_list(
     app: tauri::AppHandle,
 ) -> Result<file_associations::FileAssociationsState, String> {
@@ -1198,6 +1268,7 @@ pub fn run() {
             app.manage(megaclip::MegaClip::start(app.handle().clone()));
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
+            app.manage(permissions::Permissions::start(app.handle().clone()));
             app.manage(storage::Storage::default());
             app.manage(shred::Shredder::default());
             app.manage(deep_search::DeepSearch::default());
@@ -1305,6 +1376,13 @@ pub fn run() {
             folder_rules_save,
             folder_rules_run,
             folder_rules_activity,
+            permissions_list,
+            permissions_set_capability,
+            permissions_set_app,
+            permissions_rules,
+            permissions_save_rule,
+            permissions_delete_rule,
+            permissions_activity,
             file_assoc_list,
             file_assoc_apply,
             file_assoc_remove,

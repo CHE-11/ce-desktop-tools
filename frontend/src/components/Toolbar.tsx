@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Lock, Minimize, Minus, Pause, Pin, Play, Settings, Square, Unlock, X } from "lucide-react";
+import { Lock, Minimize, Minus, Pause, Pin, Play, Settings, Square, Unlock, X, Home } from "lucide-react";
 import type { MouseEvent } from "react";
 import { launcherShow } from "../lib/launcher-client";
 import { Button } from "./Button";
@@ -18,6 +18,7 @@ type ToolbarProps = {
   onMaximize: () => void;
   onMinimize: () => void;
   maximized: boolean;
+  goToHomePage: () => void;
 };
 
 function onToolbarMouseDown(event: MouseEvent<HTMLElement>) {
@@ -32,7 +33,7 @@ function onToolbarMouseDown(event: MouseEvent<HTMLElement>) {
   void getCurrentWindow().startDragging();
 }
 
-export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onMinimize, maximized }: ToolbarProps) {
+export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onMinimize, maximized, goToHomePage }: ToolbarProps) {
   return (
     <header
       id="app-toolbar"
@@ -40,6 +41,9 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
       onMouseDown={onToolbarMouseDown}
     >
       <div id="toolbar-left" className="flex min-w-0 items-center justify-start gap-2">
+        <Button id="toolbar-launcher" variant="ghost" size="sm" title="Open the launcher" onClick={() => void goToHomePage()}>
+          <Home id="toolbar-launcher-icon" className="size-4" aria-hidden="true" />
+        </Button>
         <Button
           id="toolbar-launcher"
           variant="ghost"
@@ -49,9 +53,7 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
         >
           <div className="flex items-center gap-1">
             <Kbd id="toolbar-launcher-win" aria-label="Windows" className="size-5 min-w-[25px]">
-              <svg id="toolbar-launcher-win-icon" viewBox="0 0 16 16" className="size-3" aria-hidden="true">
-                <path fill="currentColor" d="M0 2.4 6.6 1.5v5.8H0zm7.3-1L16 0v7.3H7.3zM0 8.6h6.6v5.8L0 13.5zm7.3 0H16V16l-8.7-1.2z" />
-              </svg>
+              Alt
             </Kbd>
             <Kbd id="toolbar-launcher-space" aria-label="Space" className="size-5 min-w-[40px]">Space</Kbd>
           </div>

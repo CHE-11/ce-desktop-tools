@@ -556,7 +556,7 @@ fn action_name(value: &str) -> String {
     }
 }
 
-fn expand_env(text: &str) -> String {
+pub(crate) fn expand_env(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find('%') {
