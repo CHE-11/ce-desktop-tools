@@ -28,6 +28,7 @@ export const TOOLS = [
   { id: "screen-ruler", label: "Screen Ruler", lockable: false },
   { id: "color-picker", label: "Color Picker", lockable: false },
   { id: "record", label: "Record", lockable: false },
+  { id: "steps-recorder", label: "Recorder - Steps", lockable: false },
   { id: "present", label: "Present", lockable: false },
   { id: "megaclip", label: "MegaClip", lockable: false },
 ] as const;

@@ -239,6 +239,11 @@ const TOOLS: &[Entry] = &[
         keywords: "screen recording video loom recordings",
     },
     Entry {
+        id: "steps-recorder",
+        title: "Recorder - Steps",
+        keywords: "steps recorder psr problem how to guide screenshots clicks tutorial",
+    },
+    Entry {
         id: "present",
         title: "Present",
         keywords: "spotlight zoom annotate draw presentation",
@@ -295,6 +300,11 @@ const ACTIONS: &[Entry] = &[
         id: "record-toggle",
         title: "Start or stop recording",
         keywords: "record screen video loom capture",
+    },
+    Entry {
+        id: "steps-toggle",
+        title: "Start or stop recording steps",
+        keywords: "steps recorder psr clicks screenshots guide",
     },
     Entry {
         id: "present-toggle",
@@ -691,6 +701,15 @@ fn run_action(app: &AppHandle, id: &str) -> Result<Option<String>, String> {
                 // Let the launcher leave the screen before the first frame.
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 crate::record::quick_toggle(&app);
+            });
+            Ok(None)
+        }
+        "steps-toggle" => {
+            hide(app);
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                crate::steps::quick_toggle(&app);
             });
             Ok(None)
         }

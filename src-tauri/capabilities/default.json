@@ -9,6 +9,7 @@
     "screen-ruler",
     "color-picker",
     "record-*",
+    "steps-controls",
     "present-stage-*",
     "present-palette"
   ],

@@ -8,6 +8,7 @@ interface Window {
   __RECORD_CONTROLS__?: boolean;
   __RECORD_CAMERA__?: boolean;
   __RECORD_DRAW__?: boolean;
+  __STEPS_CONTROLS__?: boolean;
   __PRESENT_STAGE__?: number;
   __PRESENT_PALETTE__?: boolean;
   /** Injected into a Present or Record toolbar window. 1 is the normal size. */

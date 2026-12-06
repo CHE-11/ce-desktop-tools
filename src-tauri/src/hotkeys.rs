@@ -20,9 +20,10 @@ pub enum HotkeyId {
     ColorPicker = 3,
     Record = 4,
     Present = 5,
+    Steps = 6,
 }
 
-const COUNT: usize = 6;
+const COUNT: usize = 7;
 const ALL: [HotkeyId; COUNT] = [
     HotkeyId::Launcher,
     HotkeyId::AlwaysOnTop,
@@ -30,6 +31,7 @@ const ALL: [HotkeyId; COUNT] = [
     HotkeyId::ColorPicker,
     HotkeyId::Record,
     HotkeyId::Present,
+    HotkeyId::Steps,
 ];
 
 impl HotkeyId {
@@ -45,6 +47,7 @@ impl HotkeyId {
             HotkeyId::ColorPicker => "Color Picker",
             HotkeyId::Record => "Record",
             HotkeyId::Present => "Present",
+            HotkeyId::Steps => "Recorder - Steps",
         }
     }
 }
@@ -125,6 +128,17 @@ pub fn check_free(id: HotkeyId, hotkey: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// True when an enabled module owns this chord, so a steps recording leaves the press out.
+pub fn owns(label: &str) -> bool {
+    let Ok(slots) = SLOTS.lock() else {
+        return false;
+    };
+    ALL.iter().any(|id| {
+        let slot = slots[*id as usize];
+        slot.enabled && slot.chord.map(|chord| chord.label()).as_deref() == Some(label)
+    })
+}
+
 /// A shortcut field in this app is waiting for a chord, so let every chord through.
 pub fn set_recording(on: bool) {
     RECORDING.store(on, Ordering::SeqCst);
@@ -150,6 +164,7 @@ fn dispatch(app: &AppHandle, id: HotkeyId) {
         HotkeyId::ColorPicker => crate::color_picker::hotkey(app),
         HotkeyId::Record => crate::record::hotkey(app),
         HotkeyId::Present => crate::present::hotkey(app),
+        HotkeyId::Steps => crate::steps::hotkey(app),
     }
 }
 

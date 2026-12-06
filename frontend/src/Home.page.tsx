@@ -52,6 +52,7 @@ import { ScreenRuler } from "./components/Modules/ScreenRuler/ScreenRuler";
 import { MegaClip } from "./components/Modules/MegaClip/MegaClip";
 import { Present } from "./components/Modules/Present/Present";
 import { Record } from "./components/Modules/Record/Record";
+import { StepsRecorder } from "./components/Modules/StepsRecorder/StepsRecorder";
 
 function keepUnlockedSnippets(current: ExpansionState, next: ExpansionState): ExpansionState {
   if (!next.locked || next.snippets.length > 0) {
@@ -363,6 +364,7 @@ export function HomePage() {
           {tool === "screen-ruler" ? <ScreenRuler /> : null}
           {tool === "color-picker" ? <ColorPicker /> : null}
           {tool === "record" ? <Record /> : null}
+          {tool === "steps-recorder" ? <StepsRecorder /> : null}
           {tool === "present" ? <Present /> : null}
           {tool === "megaclip" ? <MegaClip /> : null}
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}

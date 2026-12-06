@@ -16,6 +16,7 @@ import { PresentStageWindow } from "./components/Modules/Present/PresentStageWin
 import { RecordCamera } from "./components/Modules/Record/RecordCamera";
 import { RecordControls } from "./components/Modules/Record/RecordControls";
 import { RecordDraw } from "./components/Modules/Record/RecordDraw";
+import { StepsControls } from "./components/Modules/StepsRecorder/StepsControls";
 
 if (import.meta.env.DEV) {
   installDevConsole();
@@ -37,9 +38,10 @@ const colorPickerWindow = window.__COLOR_PICKER__ === true;
 const recordControlsWindow = window.__RECORD_CONTROLS__ === true;
 const recordCameraWindow = window.__RECORD_CAMERA__ === true;
 const recordDrawWindow = window.__RECORD_DRAW__ === true;
+const stepsControlsWindow = window.__STEPS_CONTROLS__ === true;
 const presentStage = typeof window.__PRESENT_STAGE__ === "number" ? window.__PRESENT_STAGE__ : null;
 const presentPaletteWindow = window.__PRESENT_PALETTE__ === true;
-if (recordControlsWindow || recordCameraWindow || recordDrawWindow) {
+if (recordControlsWindow || recordCameraWindow || recordDrawWindow || stepsControlsWindow) {
   document.documentElement.dataset.window = "record";
 } else if (presentStage !== null || presentPaletteWindow) {
   document.documentElement.dataset.window = "present";
@@ -67,6 +69,9 @@ function WindowContent() {
   }
   if (recordDrawWindow) {
     return <RecordDraw />;
+  }
+  if (stepsControlsWindow) {
+    return <StepsControls />;
   }
   if (presentStage !== null) {
     return <PresentStageWindow monitor={presentStage} />;

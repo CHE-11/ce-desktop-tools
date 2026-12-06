@@ -1,6 +1,6 @@
 [package]
 name = "ce-desktop-tools"
-version = "1.0.72"
+version = "1.0.73"
 description = "Windows desktop tools"
 authors = ["you"]
 edition = "2024"
@@ -36,7 +36,7 @@ ignore = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4.3"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 webview2-com = "0.39"
 winreg = "0.55"
 windows = { version = "0.61", features = [

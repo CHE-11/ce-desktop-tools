@@ -12,6 +12,7 @@ import {
   Files,
   FolderSearch,
   FolderSync,
+  Footprints,
   Globe,
   HardDrive,
   Radio,
@@ -73,6 +74,7 @@ const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   "screen-ruler": RulerDimensionLine,
   "color-picker": Pipette,
   record: Video,
+  "steps-recorder": Footprints,
   present: Presentation,
   megaclip: ClipboardList,
 };

@@ -36,6 +36,7 @@ mod shred;
 mod startup;
 mod startup_apps;
 mod stay_awake;
+mod steps;
 mod storage;
 mod taskbar;
 mod terminal;
@@ -119,6 +120,9 @@ fn save_app_settings(
     }
     if let Some(present) = app.try_state::<present::Present>() {
         present.reload();
+    }
+    if let Some(steps) = app.try_state::<steps::Steps>() {
+        steps.reload();
     }
     if let Some(megaclip) = app.try_state::<megaclip::MegaClip>() {
         megaclip.reload();
@@ -1190,6 +1194,7 @@ pub fn run() {
             app.manage(color_picker::ColorPicker::start(app.handle().clone()));
             app.manage(record::Record::start(app.handle().clone()));
             app.manage(present::Present::start(app.handle().clone()));
+            app.manage(steps::Steps::start(app.handle().clone()));
             app.manage(megaclip::MegaClip::start(app.handle().clone()));
             hotkeys::spawn(app.handle().clone());
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
@@ -1403,6 +1408,26 @@ pub fn run() {
             record::commands::record_begin_export,
             record::commands::record_append_export,
             record::commands::record_finish_export,
+            steps::commands::steps_state,
+            steps::commands::steps_save,
+            steps::commands::steps_start,
+            steps::commands::steps_stop,
+            steps::commands::steps_pause,
+            steps::commands::steps_resume,
+            steps::commands::steps_status,
+            steps::commands::steps_set_mask,
+            steps::commands::steps_add_comment,
+            steps::commands::steps_add_screenshot,
+            steps::commands::steps_controls_mode,
+            steps::commands::steps_library,
+            steps::commands::steps_session,
+            steps::commands::steps_update_session,
+            steps::commands::steps_rename,
+            steps::commands::steps_insert_comment,
+            steps::commands::steps_delete,
+            steps::commands::steps_image,
+            steps::commands::steps_export,
+            steps::commands::steps_copy_text,
             present::commands::present_settings,
             present::commands::present_save,
             present::commands::present_state,
@@ -1440,6 +1465,7 @@ pub fn run() {
                     megaclip.shutdown();
                 }
                 record::abandon();
+                steps::abandon();
                 present::shutdown();
                 if let Some(search) = app.try_state::<deep_search::DeepSearch>() {
                     search.cancel();
