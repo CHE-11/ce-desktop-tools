@@ -926,6 +926,13 @@ fn terminal_write(
 }
 
 #[tauri::command]
+async fn terminal_prepare_script(body: String, extension: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || terminal::prepare_script(&body, &extension))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn terminal_resize(
     terminals: tauri::State<'_, terminal::Terminals>,
     id: String,
@@ -1584,6 +1591,7 @@ pub fn run() {
             terminal_shells,
             terminal_spawn,
             terminal_write,
+            terminal_prepare_script,
             terminal_resize,
             terminal_kill,
             terminal_list,

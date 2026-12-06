@@ -1,3 +1,4 @@
+import type { TerminalScriptExtension } from "../../../../../types/app";
 import type { ShellKind } from "../../../../../types/terminal";
 
 export type PasteMode = "lines" | "block";
@@ -51,27 +52,36 @@ export function changeDirectory(folder: string, shell: ShellKind) {
   return `\x1bSet-Location -LiteralPath '${folder.replace(/'/g, "''")}'\r`;
 }
 
-/** PSReadLine treats bracketed paste as one insert; raw \r/\n keyfeeds mis-handle multi-line scripts. */
-function powershellBracketedPaste(script: string) {
-  return `\x1b[200~${script}\x1b[201~\r`;
+/**
+ * One line that runs a staged script file in the current session.
+ * Escape clears a half-typed command, then Enter runs this line.
+ * The script text stays in the file.
+ */
+export function scriptInvocation(path: string, extension: TerminalScriptExtension, shell: ShellKind) {
+  const quoted = quotePath(path, shell);
+  const command =
+    extension === "ps1"
+      ? `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; & ${quoted}`
+      : `call ${quoted}`;
+  return `\x1b${command}\r`;
 }
 
 /**
- * The chunks to send for a paste. Line mode sends one command per chunk.
- * Block mode sends one chunk that the shell runs together.
+ * The chunks to send for a paste. Each line ends in CR.
+ * LF is Ctrl+Enter in PSReadLine, which inserts the next line above the previous one.
+ * Bracketed-paste markers are not a paste here: PSReadLine does not handle them, so they show up as text.
  */
 export function pasteChunks(text: string, mode: PasteMode, shell: ShellKind): string[] {
   const lines = pasteLines(text);
+  if (lines.length === 0) {
+    return [];
+  }
   if (mode === "lines") {
-    if (shell !== "cmd" && lines.length > 1) {
-      // Multi-line PowerShell must go in as one paste or PSReadLine mangles it.
-      return [powershellBracketedPaste(lines.join("\n"))];
-    }
     return lines.map((line) => `${line}\r`);
   }
   if (shell === "cmd") {
     const commands = lines.map((line) => line.trim()).filter(Boolean);
-    return [`${commands.join(" & ")}\r`];
+    return commands.length === 0 ? [] : [`${commands.join(" & ")}\r`];
   }
-  return [powershellBracketedPaste(`& {\n${lines.join("\n")}\n}`)];
+  return [`& {\r${lines.join("\r")}\r}\r`];
 }

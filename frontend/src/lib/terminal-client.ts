@@ -28,6 +28,10 @@ export function terminalWrite(id: string, data: string) {
   return invoke<void>("terminal_write", { id, data });
 }
 
+export function terminalPrepareScript(body: string, extension: string) {
+  return invoke<string>("terminal_prepare_script", { body, extension });
+}
+
 export function terminalResize(id: string, cols: number, rows: number) {
   return invoke<void>("terminal_resize", { id, cols, rows });
 }

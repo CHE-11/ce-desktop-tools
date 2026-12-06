@@ -284,6 +284,36 @@ impl Terminals {
     }
 }
 
+/// Saves the script to a temp file and returns that path.
+/// PowerShell files start with a UTF-8 BOM so Windows PowerShell 5.1 reads them as Unicode.
+/// Command Prompt files use CRLF.
+pub fn prepare_script(body: &str, extension: &str) -> Result<String, String> {
+    let extension = match extension {
+        "ps1" | "cmd" | "bat" => extension,
+        _ => return Err("That script type isn't supported.".into()),
+    };
+    let dir = std::env::temp_dir().join("ce-desktop-tools");
+    std::fs::create_dir_all(&dir).map_err(|error| format!("Couldn't save the script: {error}"))?;
+    let id = NEXT_SCRIPT.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("script-{id}.{extension}"));
+    let text = to_crlf(body.trim_start_matches('\u{feff}'));
+    let bytes = if extension == "ps1" {
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend(text.into_bytes());
+        bytes
+    } else {
+        text.into_bytes()
+    };
+    std::fs::write(&path, bytes).map_err(|error| format!("Couldn't save the script: {error}"))?;
+    Ok(path.display().to_string())
+}
+
+static NEXT_SCRIPT: AtomicU64 = AtomicU64::new(1);
+
+fn to_crlf(body: &str) -> String {
+    body.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n")
+}
+
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize {
         rows: rows.max(2),
@@ -416,7 +446,7 @@ fn which(name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::take_utf8;
+    use super::{prepare_script, take_utf8};
 
     #[test]
     fn keeps_split_character() {
@@ -426,5 +456,30 @@ mod tests {
         pending.push(bytes[1]);
         assert_eq!(take_utf8(&mut pending), "é");
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn prepares_a_powershell_script_with_bom_and_crlf() {
+        let path = prepare_script("Write-Host \"hi\"\nGet-Date\r\n", "ps1").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);
+        let text = String::from_utf8(bytes[3..].to_vec()).unwrap();
+        assert_eq!(text, "Write-Host \"hi\"\r\nGet-Date\r\n");
+        assert!(path.ends_with(".ps1"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn prepares_a_batch_script_without_a_bom() {
+        let path = prepare_script("echo hi\necho bye", "cmd").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(bytes, b"echo hi\r\necho bye");
+        assert!(path.ends_with(".cmd"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_an_unknown_script_extension() {
+        assert!(prepare_script("echo hi", "exe").is_err());
     }
 }

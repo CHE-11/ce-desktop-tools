@@ -13,12 +13,13 @@ import {
   terminalSettings,
   terminalSettingsSave,
   terminalShells,
+  terminalPrepareScript,
   terminalSpawn,
   terminalWrite,
   waitForTerminalOutput,
 } from "../../../lib/terminal-client";
 import { Button } from "../../Button";
-import { changeDirectory, quotePath, PasteMode, pasteChunks, isMultiline, normalizePaste } from "./paste";
+import { changeDirectory, quotePath, PasteMode, pasteChunks, isMultiline, normalizePaste, scriptInvocation } from "./paste";
 import { PasteDialog } from "./PasteDialog";
 import { ScriptsPanel } from "./ScriptsPanel";
 import { TerminalViewHandle, TerminalView } from "./TerminalView";
@@ -289,18 +290,11 @@ export function TerminalTool({ active }: Props) {
   const currentView = () => (current ? views.current.get(current.id) : undefined);
   const pasteTab = paste ? tabs.find((tab) => tab.id === paste.tabId) : undefined;
 
-  function pasteModeForScript(text: string): PasteMode {
-    // Saved scripts are intentional runs — send as one block when multi-line.
-    return isMultiline(text) ? "block" : "lines";
-  }
-
-  function runInTab(tab: Tab, text: string, mode: PasteMode = "lines", confirm = true) {
+  function runPrepared(tab: Tab, path: string, extension: TerminalScriptExtension) {
     setActiveId(tab.id);
-    if (confirm && isMultiline(text) && settings.confirmMultilinePaste) {
-      setPaste({ text, tabId: tab.id });
-      return;
-    }
-    void sendPaste(tab, text, mode);
+    void terminalWrite(tab.id, scriptInvocation(path, extension, tab.shell))
+      .catch((caught) => setError(messageOf(caught)))
+      .finally(() => views.current.get(tab.id)?.focus());
   }
 
   function runScript(body: string, extension: TerminalScriptExtension) {
@@ -312,12 +306,19 @@ export function TerminalTool({ active }: Props) {
       current && !current.exited && shellMatchesExtension(current.shell, extension)
         ? current
         : (tabs.find((tab) => !tab.exited && shellMatchesExtension(tab.shell, extension)) ?? null);
-    if (match) {
-      runInTab(match, text, pasteModeForScript(text), false);
-      return;
-    }
-    const shell = shellForExtension(extension, settings.defaultShell);
     void (async () => {
+      let path: string;
+      try {
+        path = await terminalPrepareScript(text, extension);
+      } catch (caught) {
+        setError(messageOf(caught));
+        return;
+      }
+      if (match) {
+        runPrepared(match, path, extension);
+        return;
+      }
+      const shell = shellForExtension(extension, settings.defaultShell);
       const tab = await openTab(shell, cwd, asAdmin);
       if (!tab) {
         if (asAdmin) {
@@ -328,7 +329,7 @@ export function TerminalTool({ active }: Props) {
       // PowerShell is slow to show a prompt; writing earlier drops the script.
       await waitForTerminalOutput(tab.id, shell === "cmd" ? 1500 : 4000);
       await sleep(LINE_DELAY_MS);
-      runInTab(tab, text, pasteModeForScript(text), false);
+      runPrepared(tab, path, extension);
     })();
   }
 
