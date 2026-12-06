@@ -1,8 +1,14 @@
 //! Windows Firewall rules.
 //!
-//! `Get-NetFirewallRule` names each rule with a unique id. That id is a GUID
-//! for rules created in the firewall UI, and a fixed name for built-in rules.
-//! The display name is not unique, so save and delete use the id.
+//! Each rule is a value under the firewall registry key. The value name is the
+//! unique id: a GUID for rules created in the firewall UI, and a fixed name for
+//! built-in rules. The display name is not unique, so save and delete use the id.
+//! Built-in names are resource strings such as `@FirewallAPI.dll,-32765`.
+//!
+//! `Get-NetFirewallPortFilter` returns "Access is denied" unless the process is
+//! elevated, and `powershell -Command -` stops reading a long script from stdin
+//! and exits with empty output. Listing reads the registry directly. Changes go
+//! through PowerShell with `-EncodedCommand`.
 //!
 //! `Set-NetFirewallRule -Group` selects rules instead of renaming their group,
 //! so an existing rule keeps the group Windows stored.
@@ -14,101 +20,15 @@ use serde_json::Value;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 #[cfg(windows)]
+const RULES_KEY: &str =
+    r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+
+#[cfg(windows)]
 const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
 $ConfirmPreference = 'None'
-$OutputEncoding = [Text.UTF8Encoding]::new($false)
-[Console]::OutputEncoding = $OutputEncoding
-
-function Enabled-Flag($value) {
-  $text = "$value"
-  return ($text -eq 'True' -or $text -eq '1')
-}
-
-function Profile-Names($value) {
-  $text = "$value"
-  if ([string]::IsNullOrWhiteSpace($text) -or $text -eq 'Any' -or $text -eq '0') {
-    return @('domain', 'private', 'public')
-  }
-  $names = New-Object System.Collections.Generic.List[string]
-  if ($text -match 'Domain') { [void]$names.Add('domain') }
-  if ($text -match 'Private') { [void]$names.Add('private') }
-  if ($text -match 'Public') { [void]$names.Add('public') }
-  if ($names.Count -eq 0) { return @('domain', 'private', 'public') }
-  return @($names.ToArray())
-}
-
-function Protocol-Name($value) {
-  switch ("$value") {
-    '6' { 'TCP' }
-    '17' { 'UDP' }
-    '1' { 'ICMPv4' }
-    '58' { 'ICMPv6' }
-    '256' { 'Any' }
-    default { "$value" }
-  }
-}
-
-function Join-List($value) {
-  if ($null -eq $value) { return 'Any' }
-  $parts = @($value | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne '' })
-  if ($parts.Count -eq 0) { return 'Any' }
-  return ($parts -join ',')
-}
-
-function Program-Text($value) {
-  $text = "$value".Trim()
-  if ([string]::IsNullOrWhiteSpace($text) -or $text -eq 'Any') { return '' }
-  return $text
-}
-
-function Direction-Name($value) {
-  if ("$value" -eq 'Inbound') { return 'inbound' } else { return 'outbound' }
-}
-
-function Action-Name($value) {
-  switch ("$value") {
-    'Block' { 'block' }
-    'Allow' { 'allow' }
-    'Bypass' { 'bypass' }
-    'NotConfigured' { 'notconfigured' }
-    default { "$value".ToLowerInvariant() }
-  }
-}
-
-function Rule-Object($rule, $port, $app) {
-  $groupKey = "$($rule.Group)".Trim()
-  $group = "$($rule.DisplayGroup)".Trim()
-  if ([string]::IsNullOrWhiteSpace($group)) { $group = $groupKey }
-  $protocol = 'Any'
-  $localPort = 'Any'
-  $remotePort = 'Any'
-  if ($null -ne $port) {
-    $protocol = "$(Protocol-Name $port.Protocol)"
-    $localPort = "$(Join-List $port.LocalPort)"
-    $remotePort = "$(Join-List $port.RemotePort)"
-  }
-  $program = ''
-  if ($null -ne $app) { $program = "$(Program-Text $app.Program)" }
-  [pscustomobject]@{
-    name = "$($rule.Name)"
-    displayName = "$($rule.DisplayName)"
-    description = "$($rule.Description)"
-    enabled = [bool](Enabled-Flag $rule.Enabled)
-    direction = "$(Direction-Name $rule.Direction)"
-    action = "$(Action-Name $rule.Action)"
-    profiles = @((Profile-Names $rule.Profile))
-    program = $program
-    protocol = $protocol
-    localPort = $localPort
-    remotePort = $remotePort
-    group = $group
-    groupLabel = $group
-    groupKey = $groupKey
-  }
-}
 
 function Read-Payload {
   $encoded = $env:FIREWALL_PAYLOAD
@@ -131,31 +51,9 @@ function Profile-Arg($profiles) {
   return ($parts -join ',')
 }
 
-function Write-Json($value) {
-  $json = ConvertTo-Json -InputObject $value -Depth 6 -Compress
-  if ($value -is [System.Array] -and $value.Count -eq 1 -and -not $json.TrimStart().StartsWith('[')) {
-    $json = '[' + $json + ']'
-  }
-  Write-Output $json
-}
-
 try {
   $mode = $env:FIREWALL_MODE
-  if ($mode -eq 'list') {
-    $rules = @(Get-NetFirewallRule -PolicyStore PersistentStore)
-    $ports = @{}
-    foreach ($filter in @(Get-NetFirewallPortFilter -PolicyStore PersistentStore)) {
-      $ports["$($filter.InstanceID)"] = $filter
-    }
-    $apps = @{}
-    foreach ($filter in @(Get-NetFirewallApplicationFilter -PolicyStore PersistentStore)) {
-      $apps["$($filter.InstanceID)"] = $filter
-    }
-    $items = @(foreach ($rule in $rules) {
-      Rule-Object $rule $ports["$($rule.Name)"] $apps["$($rule.Name)"]
-    })
-    if ($items.Count -eq 0) { Write-Output '[]' } else { Write-Json $items }
-  } elseif ($mode -eq 'save') {
+  if ($mode -eq 'save') {
     $draft = Read-Payload
     $displayName = "$($draft.displayName)".Trim()
     $description = "$($draft.description)"
@@ -206,10 +104,7 @@ try {
       Set-NetFirewallRule -Name $existing -NewDisplayName $displayName @params
       $savedName = $existing
     }
-    $saved = Get-NetFirewallRule -Name $savedName -PolicyStore PersistentStore
-    $port = @($saved | Get-NetFirewallPortFilter) | Select-Object -First 1
-    $app = @($saved | Get-NetFirewallApplicationFilter) | Select-Object -First 1
-    Write-Json (Rule-Object $saved $port $app)
+    Write-Output $savedName
   } elseif ($mode -eq 'delete') {
     $draft = Read-Payload
     Remove-NetFirewallRule -Name "$($draft.name)".Trim() -PolicyStore PersistentStore
@@ -265,8 +160,7 @@ pub fn list() -> Result<Vec<FirewallRule>, String> {
     }
     #[cfg(windows)]
     {
-        let stdout = run_powershell("list", None)?;
-        parse_rules(&stdout)
+        read_rules()
     }
 }
 
@@ -281,7 +175,11 @@ pub fn save(rule: FirewallRule) -> Result<FirewallRule, String> {
         let rule = normalize(rule)?;
         let payload = serde_json::to_string(&rule).map_err(|error| error.to_string())?;
         let stdout = run_powershell("save", Some(&payload))?;
-        parse_rule(&stdout)
+        let name = output_line(&stdout);
+        if !valid_rule_name(&name) {
+            return Err("PowerShell didn't return the saved rule.".into());
+        }
+        read_rule(&name)
     }
 }
 
@@ -508,6 +406,280 @@ where
     }
 }
 
+fn rule_from_blob(name: &str, blob: &str, mut resolve: impl FnMut(&str) -> String) -> FirewallRule {
+    let fields = blob_fields(blob);
+    let mut display_name = resolve(fields.display_name.trim());
+    if display_name.is_empty() {
+        display_name = name.trim().to_string();
+    }
+    let description = resolve(fields.description.trim());
+    let group_key = fields.group.trim().to_string();
+    let resolved_group = resolve(group_key.trim());
+    let group = if resolved_group.trim().is_empty() {
+        group_key.clone()
+    } else {
+        resolved_group
+    };
+    FirewallRule {
+        name: name.trim().to_string(),
+        display_name,
+        description,
+        enabled: active_flag(&fields.active),
+        direction: direction_name(&fields.direction),
+        action: action_name(&fields.action),
+        profiles: profiles_from(&fields.profiles),
+        program: program_text(&fields.app),
+        protocol: if fields.protocol.trim().is_empty() {
+            "Any".into()
+        } else {
+            canonical_protocol(&fields.protocol)
+        },
+        local_port: port_text(&fields.local_port),
+        remote_port: port_text(&fields.remote_port),
+        group: group.clone(),
+        group_label: group,
+        group_key,
+    }
+}
+
+struct BlobFields {
+    action: String,
+    active: String,
+    direction: String,
+    protocol: String,
+    profiles: Vec<String>,
+    local_port: String,
+    remote_port: String,
+    app: String,
+    display_name: String,
+    description: String,
+    group: String,
+}
+
+fn blob_fields(blob: &str) -> BlobFields {
+    let mut fields = BlobFields {
+        action: String::new(),
+        active: String::new(),
+        direction: String::new(),
+        protocol: String::new(),
+        profiles: Vec::new(),
+        local_port: String::new(),
+        remote_port: String::new(),
+        app: String::new(),
+        display_name: String::new(),
+        description: String::new(),
+        group: String::new(),
+    };
+    for part in blob.split('|') {
+        let Some((key, value)) = part.split_once('=') else {
+            continue;
+        };
+        match key {
+            "Action" => fields.action = value.to_string(),
+            "Active" => fields.active = value.to_string(),
+            "Dir" => fields.direction = value.to_string(),
+            "Protocol" => fields.protocol = value.to_string(),
+            "Profile" => {
+                for name in value.split(',') {
+                    let name = name.trim();
+                    if !name.is_empty() {
+                        fields.profiles.push(name.to_string());
+                    }
+                }
+            }
+            "LPort" => fields.local_port = value.to_string(),
+            "RPort" => fields.remote_port = value.to_string(),
+            "App" => fields.app = value.to_string(),
+            "Name" => fields.display_name = value.to_string(),
+            "Desc" => fields.description = value.to_string(),
+            "EmbedCtxt" => fields.group = value.to_string(),
+            _ => {}
+        }
+    }
+    fields
+}
+
+fn profiles_from(values: &[String]) -> Vec<String> {
+    let all = || vec!["domain".into(), "private".into(), "public".into()];
+    if values.is_empty()
+        || values.iter().any(|value| {
+            let value = value.trim();
+            value.eq_ignore_ascii_case("any") || value == "0"
+        })
+    {
+        return all();
+    }
+    let profiles = canonical_profiles(values);
+    if profiles.is_empty() { all() } else { profiles }
+}
+
+fn port_text(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() || value == "*" || value.eq_ignore_ascii_case("any") {
+        "Any".into()
+    } else {
+        canonical_ports(value)
+    }
+}
+
+fn program_text(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() || value == "*" || value.eq_ignore_ascii_case("any") {
+        String::new()
+    } else {
+        expand_env(value)
+    }
+}
+
+fn active_flag(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "true" | "1" | "yes"
+    )
+}
+
+fn direction_name(value: &str) -> String {
+    if value.trim().eq_ignore_ascii_case("in") || value.trim().eq_ignore_ascii_case("inbound") {
+        "inbound".into()
+    } else {
+        "outbound".into()
+    }
+}
+
+fn action_name(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "allow" => "allow".into(),
+        "block" => "block".into(),
+        "bypass" => "bypass".into(),
+        "notconfigured" => "notconfigured".into(),
+        other => other.to_string(),
+    }
+}
+
+fn expand_env(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(end) = after.find('%') {
+            let name = &after[..end];
+            if !name.is_empty()
+                && let Ok(value) = std::env::var(name)
+            {
+                out.push_str(&value);
+                rest = &after[end + 1..];
+                continue;
+            }
+        }
+        out.push('%');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn output_line(text: &str) -> String {
+    text.trim()
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .next_back()
+        .unwrap_or("")
+        .to_string()
+}
+
+#[cfg(windows)]
+fn read_rules() -> Result<Vec<FirewallRule>, String> {
+    use std::collections::HashMap;
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::types::FromRegValue;
+
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(RULES_KEY, KEY_READ)
+        .map_err(|error| format!("Couldn't read firewall rules: {error}"))?;
+    let mut cache = HashMap::<String, String>::new();
+    let mut rules = Vec::new();
+    for item in key.enum_values() {
+        let (name, value) =
+            item.map_err(|error| format!("Couldn't read firewall rules: {error}"))?;
+        if name.is_empty() {
+            continue;
+        }
+        let blob = String::from_reg_value(&value)
+            .map_err(|error| format!("Couldn't read firewall rule {name}: {error}"))?;
+        rules.push(rule_from_blob(&name, &blob, |text| {
+            cached_resolve(&mut cache, text)
+        }));
+    }
+    Ok(rules)
+}
+
+#[cfg(windows)]
+fn read_rule(name: &str) -> Result<FirewallRule, String> {
+    use std::collections::HashMap;
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
+
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(RULES_KEY, KEY_READ)
+        .map_err(|error| format!("Couldn't read firewall rules: {error}"))?;
+    let blob: String = key
+        .get_value(name)
+        .map_err(|_| format!("Couldn't read firewall rule {name}."))?;
+    let mut cache = HashMap::<String, String>::new();
+    Ok(rule_from_blob(name, &blob, |text| {
+        cached_resolve(&mut cache, text)
+    }))
+}
+
+#[cfg(windows)]
+fn cached_resolve(cache: &mut std::collections::HashMap<String, String>, text: &str) -> String {
+    let key = text.trim();
+    if let Some(resolved) = cache.get(key) {
+        return resolved.clone();
+    }
+    let resolved = resolve_text(key);
+    cache.insert(key.to_string(), resolved.clone());
+    resolved
+}
+
+#[cfg(windows)]
+fn resolve_text(text: &str) -> String {
+    let text = text.trim();
+    if !text.starts_with('@') {
+        return text.to_string();
+    }
+    use windows::Win32::UI::Shell::SHLoadIndirectString;
+    use windows::core::PCWSTR;
+    let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    let mut buffer = vec![0u16; 4096];
+    if unsafe { SHLoadIndirectString(PCWSTR(wide.as_ptr()), &mut buffer, None) }.is_err() {
+        return text.to_string();
+    }
+    let end = buffer
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(buffer.len());
+    let resolved = String::from_utf16_lossy(&buffer[..end]).trim().to_string();
+    if resolved.is_empty() {
+        text.to_string()
+    } else {
+        resolved
+    }
+}
+
+#[cfg(windows)]
+fn encode_command(script: &str) -> String {
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend(unit.to_le_bytes());
+    }
+    STANDARD.encode(bytes)
+}
+
 fn parse_rules(json: &str) -> Result<Vec<FirewallRule>, String> {
     let json = json.trim().trim_start_matches('\u{feff}');
     if json.is_empty() {
@@ -529,7 +701,6 @@ fn parse_rule(json: &str) -> Result<FirewallRule, String> {
 
 #[cfg(windows)]
 fn run_powershell(mode: &str, payload: Option<&str>) -> Result<String, String> {
-    use std::io::Write;
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -541,28 +712,20 @@ fn run_powershell(mode: &str, payload: Option<&str>) -> Result<String, String> {
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
-            "-Command",
-            "-",
+            "-EncodedCommand",
+            &encode_command(SCRIPT),
         ])
         .env("FIREWALL_MODE", mode)
-        .stdin(Stdio::piped())
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW);
     if let Some(payload) = payload {
         command.env("FIREWALL_PAYLOAD", STANDARD.encode(payload));
     }
-    let mut child = command
-        .spawn()
+    let output = command
+        .output()
         .map_err(|error| format!("Couldn't start PowerShell: {error}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(SCRIPT.as_bytes())
-            .map_err(|error| format!("Couldn't send the firewall script: {error}"))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("PowerShell stopped early: {error}"))?;
     if !output.status.success() {
         return Err(friendly(error_text(&output.stderr, &output.stdout)));
     }
@@ -708,5 +871,86 @@ mod tests {
         }
         let decoded = decode_output(&bytes);
         assert_eq!(parse_rules(&decoded).unwrap()[0].name, "rule");
+    }
+
+    #[test]
+    fn reads_a_registry_rule() {
+        let blob = "v2.33|Action=Allow|Active=FALSE|Dir=Out|Protocol=6|Profile=Public|RPort=2869|App=%SystemRoot%\\system32\\svchost.exe|Name=@FirewallAPI.dll,-32765|Desc=@FirewallAPI.dll,-32768|EmbedCtxt=@FirewallAPI.dll,-32752|";
+        let rule = rule_from_blob("NETDIS-UPnPHost-Out-TCP", blob, |text| match text {
+            "@FirewallAPI.dll,-32765" => "UPnP".into(),
+            "@FirewallAPI.dll,-32768" => "UPnP ports".into(),
+            "@FirewallAPI.dll,-32752" => "Network Discovery".into(),
+            other => other.to_string(),
+        });
+        assert_eq!(rule.display_name, "UPnP");
+        assert_eq!(rule.description, "UPnP ports");
+        assert_eq!(rule.group, "Network Discovery");
+        assert_eq!(rule.group_label, "Network Discovery");
+        assert_eq!(rule.group_key, "@FirewallAPI.dll,-32752");
+        assert!(!rule.enabled);
+        assert_eq!(rule.direction, "outbound");
+        assert_eq!(rule.action, "allow");
+        assert_eq!(rule.protocol, "TCP");
+        assert_eq!(rule.local_port, "Any");
+        assert_eq!(rule.remote_port, "2869");
+        assert_eq!(rule.profiles, vec!["public"]);
+        assert!(
+            rule.program
+                .to_ascii_lowercase()
+                .ends_with(r"\system32\svchost.exe")
+        );
+    }
+
+    #[test]
+    fn reads_repeated_profiles_and_a_named_port() {
+        let blob = "v2.33|Action=Block|Active=TRUE|Dir=In|Protocol=6|Profile=Domain|Profile=Private|LPort=RPC|Name=Remote|Desc=|EmbedCtxt=ce-desktop-tools|";
+        let rule = rule_from_blob("{rule}", blob, |text| text.to_string());
+        assert!(rule.enabled);
+        assert_eq!(rule.direction, "inbound");
+        assert_eq!(rule.action, "block");
+        assert_eq!(rule.local_port, "RPC");
+        assert_eq!(rule.profiles, vec!["domain", "private"]);
+        assert_eq!(rule.group, "ce-desktop-tools");
+        assert_eq!(rule.group_key, "ce-desktop-tools");
+        assert!(rule.program.is_empty());
+    }
+
+    #[test]
+    fn a_missing_protocol_means_any_program() {
+        let blob = "v2.33|Action=Allow|Active=TRUE|Dir=Out|Profile=Any|App=Any|Name=Print|";
+        let rule = rule_from_blob("print", blob, |text| text.to_string());
+        assert_eq!(rule.protocol, "Any");
+        assert_eq!(rule.profiles, vec!["domain", "private", "public"]);
+        assert!(rule.program.is_empty());
+        assert_eq!(output_line("\u{feff}noise\r\n{rule-id}\r\n"), "{rule-id}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lists_firewall_rules_from_the_registry() {
+        let rules = list().expect("firewall list");
+        assert!(
+            rules.len() > 10,
+            "expected Windows firewall rules, got {}",
+            rules.len()
+        );
+        assert!(rules.iter().all(|rule| !rule.name.is_empty()));
+        assert!(rules.iter().all(|rule| !rule.profiles.is_empty()));
+        assert!(rules.iter().any(|rule| !rule.display_name.starts_with('@')));
+        assert!(rules.iter().any(|rule| {
+            rule.protocol == "TCP" && (rule.local_port != "Any" || rule.remote_port != "Any")
+        }));
+        let resolved = rules
+            .iter()
+            .find(|rule| rule.name == "NETDIS-UPnPHost-Out-TCP");
+        if let Some(rule) = resolved {
+            assert!(
+                !rule.display_name.starts_with('@'),
+                "resource name was not resolved: {}",
+                rule.display_name
+            );
+            assert_eq!(rule.protocol, "TCP");
+            assert_eq!(rule.remote_port, "2869");
+        }
     }
 }

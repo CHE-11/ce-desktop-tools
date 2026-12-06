@@ -689,7 +689,15 @@ fn assemble_printer(facts: PrinterFacts, neighbors: &[LanNeighbor]) -> NetworkPr
     } else {
         problems.join(", ")
     };
-    let diagnosis = printer_diagnosis(kind, health, &address, &facts.port, &problems, facts.jobs, &neighbor_state);
+    let diagnosis = printer_diagnosis(
+        kind,
+        health,
+        &address,
+        &facts.port,
+        &problems,
+        facts.jobs,
+        &neighbor_state,
+    );
     NetworkPrinter {
         name: facts.name,
         driver: facts.driver,
@@ -755,7 +763,10 @@ fn printer_address(port: &str) -> Option<String> {
 
 fn is_ipv4(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 4 && parts.iter().all(|part| !part.is_empty() && part.parse::<u8>().is_ok())
+    parts.len() == 4
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.parse::<u8>().is_ok())
 }
 
 fn printer_kind(name: &str, driver: &str, port: &str, attributes: u32) -> &'static str {
@@ -789,16 +800,26 @@ fn printer_kind(name: &str, driver: &str, port: &str, attributes: u32) -> &'stat
 
 fn virtual_printer(name: &str, driver: &str, port: &str) -> bool {
     let blob = format!("{name} {driver} {port}").to_ascii_lowercase();
-    if ["print to pdf", "xps document writer", "onenote", "adobe pdf", "portprompt", "nul:"]
-        .iter()
-        .any(|needle| blob.contains(needle))
+    if [
+        "print to pdf",
+        "xps document writer",
+        "onenote",
+        "adobe pdf",
+        "portprompt",
+        "nul:",
+    ]
+    .iter()
+    .any(|needle| blob.contains(needle))
     {
         return true;
     }
     let name = name.trim().to_ascii_lowercase();
     let driver = driver.trim().to_ascii_lowercase();
     let port = port.trim().to_ascii_lowercase();
-    name == "fax" || name == "shared fax" || driver.contains("shared fax") || port.starts_with("shrfax")
+    name == "fax"
+        || name == "shared fax"
+        || driver.contains("shared fax")
+        || port.starts_with("shrfax")
 }
 
 fn printer_problems(status: u32) -> Vec<&'static str> {
@@ -827,11 +848,13 @@ fn printer_problems(status: u32) -> Vec<&'static str> {
 }
 
 fn printer_health(status: u32, attributes: u32, jobs: u32) -> &'static str {
-    let offline = (attributes & PRINTER_WORK_OFFLINE) != 0 || (status & (128 | 4096 | 0x2000000 | 0x800000)) != 0;
+    let offline = (attributes & PRINTER_WORK_OFFLINE) != 0
+        || (status & (128 | 4096 | 0x2000000 | 0x800000)) != 0;
     if offline {
         return "offline";
     }
-    let warning = 2 | 8 | 16 | 64 | 2048 | 0x20000 | 0x40000 | 0x100000 | 0x200000 | 0x400000 | 0x4000000;
+    let warning =
+        2 | 8 | 16 | 64 | 2048 | 0x20000 | 0x40000 | 0x100000 | 0x200000 | 0x400000 | 0x4000000;
     if (status & warning) != 0 {
         return "warning";
     }
@@ -857,7 +880,12 @@ fn printer_diagnosis(
     let problem = problems
         .iter()
         .copied()
-        .filter(|label| !matches!(*label, "Offline" | "Not available" | "Print server offline" | "Print server unknown"))
+        .filter(|label| {
+            !matches!(
+                *label,
+                "Offline" | "Not available" | "Print server offline" | "Print server unknown"
+            )
+        })
         .collect::<Vec<_>>()
         .join(". ");
     let where_ = if address.is_empty() { port } else { address };
@@ -938,9 +966,12 @@ fn ip_literal(text: &str) -> bool {
         return false;
     }
     if text.contains(':') {
-        return text.chars().all(|symbol| symbol.is_ascii_hexdigit() || symbol == ':' || symbol == '.');
+        return text
+            .chars()
+            .all(|symbol| symbol.is_ascii_hexdigit() || symbol == ':' || symbol == '.');
     }
-    text.split('.').all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    text.split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn classify_address(text: &str) -> Result<HostAddress, String> {
@@ -954,7 +985,11 @@ fn classify_address(text: &str) -> Result<HostAddress, String> {
         }
         return Ok(HostAddress::V4(octets));
     }
-    if text.contains(':') && text.chars().all(|symbol| symbol.is_ascii_hexdigit() || symbol == ':' || symbol == '.') {
+    if text.contains(':')
+        && text
+            .chars()
+            .all(|symbol| symbol.is_ascii_hexdigit() || symbol == ':' || symbol == '.')
+    {
         let lower = text.to_ascii_lowercase();
         if lower.starts_with("ff") {
             return Err("Multicast addresses do not answer a diagnosis.".into());
@@ -992,7 +1027,12 @@ fn port_plan(role: &str) -> Vec<(u16, &'static str)> {
             (80, "Web page"),
             (443, "Secure web"),
         ],
-        "gateway" => vec![(53, "DNS"), (80, "Web page"), (443, "Secure web"), (22, "SSH")],
+        "gateway" => vec![
+            (53, "DNS"),
+            (80, "Web page"),
+            (443, "Secure web"),
+            (22, "SSH"),
+        ],
         _ => vec![
             (80, "HTTP"),
             (443, "HTTPS"),
@@ -1006,12 +1046,24 @@ fn port_plan(role: &str) -> Vec<(u16, &'static str)> {
 
 fn ping_report(sent: u32, times: &[u32], failure: &str) -> PingReport {
     let received = times.len() as u32;
-    let loss = if sent == 0 { 0 } else { sent.saturating_sub(received) * 100 / sent };
+    let loss = if sent == 0 {
+        0
+    } else {
+        sent.saturating_sub(received) * 100 / sent
+    };
     let min_ms = times.iter().copied().min().unwrap_or(0);
-    let avg_ms = if received == 0 { 0 } else { times.iter().sum::<u32>() / received };
+    let avg_ms = if received == 0 {
+        0
+    } else {
+        times.iter().sum::<u32>() / received
+    };
     let max_ms = times.iter().copied().max().unwrap_or(0);
     let note = if sent == 0 {
-        if failure.is_empty() { "Ping was not run.".into() } else { failure.into() }
+        if failure.is_empty() {
+            "Ping was not run.".into()
+        } else {
+            failure.into()
+        }
     } else if received == 0 {
         if failure.is_empty() {
             "No replies. The host may be asleep, blocking ping, or off this network.".into()
@@ -1021,14 +1073,30 @@ fn ping_report(sent: u32, times: &[u32], failure: &str) -> PingReport {
     } else if loss > 0 {
         format!("{received} of {sent} replies, {loss}% lost. The path is dropping packets.")
     } else if avg_ms >= 100 {
-        format!("All {sent} replies arrived. Average {avg_ms} ms is slow for a device on this network.")
+        format!(
+            "All {sent} replies arrived. Average {avg_ms} ms is slow for a device on this network."
+        )
     } else {
         format!("All {sent} replies arrived. Average {avg_ms} ms.")
     };
-    PingReport { sent, received, loss, min_ms, avg_ms, max_ms, note }
+    PingReport {
+        sent,
+        received,
+        loss,
+        min_ms,
+        avg_ms,
+        max_ms,
+        note,
+    }
 }
 
-fn probe_summary(address: &str, name: &str, ping: &PingReport, ports: &[PortProbe], route: &str) -> String {
+fn probe_summary(
+    address: &str,
+    name: &str,
+    ping: &PingReport,
+    ports: &[PortProbe],
+    route: &str,
+) -> String {
     let who = if name.is_empty() {
         address.to_string()
     } else {
@@ -1043,7 +1111,11 @@ fn probe_summary(address: &str, name: &str, ping: &PingReport, ports: &[PortProb
     } else {
         format!("answered ping in {} ms", ping.avg_ms)
     };
-    let open: Vec<&str> = ports.iter().filter(|port| port.open).map(|port| port.label.as_str()).collect();
+    let open: Vec<&str> = ports
+        .iter()
+        .filter(|port| port.open)
+        .map(|port| port.label.as_str())
+        .collect();
     let services = if ports.is_empty() {
         String::new()
     } else if open.is_empty() {
@@ -1051,7 +1123,11 @@ fn probe_summary(address: &str, name: &str, ping: &PingReport, ports: &[PortProb
     } else {
         format!("Open: {}.", open.join(", "))
     };
-    let path = if route.is_empty() { String::new() } else { format!(" {route}") };
+    let path = if route.is_empty() {
+        String::new()
+    } else {
+        format!(" {route}")
+    };
     format!("{who} {reach}.{path} {services}")
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -1062,17 +1138,29 @@ fn network_summary(gateways: &[GatewayCheck], dns: &[DnsCheck]) -> String {
     if gateways.is_empty() && dns.is_empty() {
         return "No gateway or DNS server is configured.".into();
     }
-    let gateway_ok = gateways.iter().filter(|item| item.ping.received > 0).count();
+    let gateway_ok = gateways
+        .iter()
+        .filter(|item| item.ping.received > 0)
+        .count();
     let dns_ok = dns.iter().filter(|item| item.answered).count();
     let mut parts = Vec::new();
     if !gateways.is_empty() {
-        parts.push(format!("{gateway_ok} of {} gateways answered", gateways.len()));
+        parts.push(format!(
+            "{gateway_ok} of {} gateways answered",
+            gateways.len()
+        ));
     }
     if !dns.is_empty() {
-        parts.push(format!("{dns_ok} of {} DNS servers resolved a name", dns.len()));
+        parts.push(format!(
+            "{dns_ok} of {} DNS servers resolved a name",
+            dns.len()
+        ));
     }
     let lead = parts.join(", and ");
-    if !gateways.is_empty() && gateway_ok == gateways.len() && (dns.is_empty() || dns_ok == dns.len()) {
+    if !gateways.is_empty()
+        && gateway_ok == gateways.len()
+        && (dns.is_empty() || dns_ok == dns.len())
+    {
         format!("{lead}. This PC can reach its network.")
     } else if !gateways.is_empty() && gateway_ok == 0 {
         format!("{lead}. The gateway is not answering, so other devices will fail too.")
@@ -1082,13 +1170,17 @@ fn network_summary(gateways: &[GatewayCheck], dns: &[DnsCheck]) -> String {
 }
 
 fn parse_mac(text: &str) -> Result<[u8; 6], String> {
-    let hex: String = text.chars().filter(|symbol| symbol.is_ascii_hexdigit()).collect();
+    let hex: String = text
+        .chars()
+        .filter(|symbol| symbol.is_ascii_hexdigit())
+        .collect();
     if hex.len() != 12 {
         return Err("That device has no MAC address to wake.".into());
     }
     let mut bytes = [0u8; 6];
     for (index, slot) in bytes.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).map_err(|_| "That MAC address is not valid.".to_string())?;
+        *slot = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
+            .map_err(|_| "That MAC address is not valid.".to_string())?;
     }
     if bytes == [0; 6] {
         return Err("That device has no MAC address to wake.".into());
@@ -1141,7 +1233,10 @@ fn dns_has_answer(buf: &[u8]) -> bool {
 }
 
 fn ptr_name(octets: [u8; 4]) -> String {
-    format!("{}.{}.{}.{}.in-addr.arpa", octets[3], octets[2], octets[1], octets[0])
+    format!(
+        "{}.{}.{}.{}.in-addr.arpa",
+        octets[3], octets[2], octets[1], octets[0]
+    )
 }
 
 fn win_error(action: &str, code: u32) -> String {
@@ -1163,14 +1258,14 @@ fn win_error(action: &str, code: u32) -> String {
 #[cfg(windows)]
 mod win {
     use super::{
-        BluetoothDevice, BluetoothRadio, BluetoothSnapshot, DeviceProbe, DnsCheck, GatewayCheck,
-        HostAddress, LanNeighbor, LanSnapshot, NetworkAdapter, NetworkCheck, PingReport, PortProbe,
-        PrinterFacts, WakeResult, WifiConnectRequest, WifiInterface, WifiNetwork, WifiSnapshot,
-        WifiStation, adapter_kind, adapter_status, assemble_printer, band_label, bluetooth_kind,
-        cipher_label, dns_has_answer, dns_query_packet, format_ipv6, format_mac, health_rank,
-        interface_state, link_speed, magic_packet, manufacturer_name, neighbor_state,
-        network_summary, phy_label, phy_rank, ping_report, port_plan, probe_summary, ptr_name,
-        security_label, state_rank, wifi_channel, win_error, xml_escape, DNS_PROBE_NAME,
+        BluetoothDevice, BluetoothRadio, BluetoothSnapshot, DNS_PROBE_NAME, DeviceProbe, DnsCheck,
+        GatewayCheck, HostAddress, LanNeighbor, LanSnapshot, NetworkAdapter, NetworkCheck,
+        PingReport, PortProbe, PrinterFacts, WakeResult, WifiConnectRequest, WifiInterface,
+        WifiNetwork, WifiSnapshot, WifiStation, adapter_kind, adapter_status, assemble_printer,
+        band_label, bluetooth_kind, cipher_label, dns_has_answer, dns_query_packet, format_ipv6,
+        format_mac, health_rank, interface_state, link_speed, magic_packet, manufacturer_name,
+        neighbor_state, network_summary, phy_label, phy_rank, ping_report, port_plan,
+        probe_summary, ptr_name, security_label, state_rank, wifi_channel, win_error, xml_escape,
     };
     use std::collections::HashMap;
     use windows::Win32::Devices::Bluetooth::{
@@ -1185,12 +1280,13 @@ mod win {
         EnumPrintersW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_2W,
     };
     use windows::Win32::NetworkManagement::Dns::{
-        DNS_QUERY_STANDARD, DNS_RECORDA, DNS_TYPE_A, DNS_TYPE_PTR, DnsFree, DnsFreeRecordList, DnsQuery_A,
+        DNS_QUERY_STANDARD, DNS_RECORDA, DNS_TYPE_A, DNS_TYPE_PTR, DnsFree, DnsFreeRecordList,
+        DnsQuery_A,
     };
     use windows::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST,
-        GetAdaptersAddresses, GetBestRoute2, GetIpNetTable2, ICMP_ECHO_REPLY, IP_ADAPTER_ADDRESSES_LH,
-        IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, MIB_IPFORWARD_ROW2,
+        GetAdaptersAddresses, GetBestRoute2, GetIpNetTable2, ICMP_ECHO_REPLY,
+        IP_ADAPTER_ADDRESSES_LH, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, MIB_IPFORWARD_ROW2,
         MIB_IPNET_TABLE2,
     };
     use windows::Win32::NetworkManagement::WiFi::{
@@ -1204,10 +1300,10 @@ mod win {
     };
     use windows::Win32::Networking::WinSock::{
         AF_INET, AF_INET6, AF_UNSPEC, FD_SET, FIONBIO, IN_ADDR_0_0, IPPROTO_TCP, IPPROTO_UDP,
-        SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_INET, SOCKET_ADDRESS, SOCK_DGRAM, SOCK_STREAM,
-        SOL_SOCKET, SO_BROADCAST, SO_ERROR, TIMEVAL, WSADATA, WSAEWOULDBLOCK, WSAGetLastError,
-        WSAStartup, closesocket, connect, getsockopt, inet_pton, ioctlsocket, recvfrom, select, sendto,
-        setsockopt, socket,
+        SO_BROADCAST, SO_ERROR, SOCK_DGRAM, SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
+        SOCKADDR_INET, SOCKET_ADDRESS, SOL_SOCKET, TIMEVAL, WSADATA, WSAEWOULDBLOCK,
+        WSAGetLastError, WSAStartup, closesocket, connect, getsockopt, inet_pton, ioctlsocket,
+        recvfrom, select, sendto, setsockopt, socket,
     };
     use windows::core::{BOOL, GUID, PCSTR, PCWSTR, PWSTR};
 
@@ -1429,7 +1525,8 @@ mod win {
         let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
         let mut needed = 0u32;
         let mut returned = 0u32;
-        let probe = unsafe { EnumPrintersW(flags, PCWSTR::null(), 2, None, &mut needed, &mut returned) };
+        let probe =
+            unsafe { EnumPrintersW(flags, PCWSTR::null(), 2, None, &mut needed, &mut returned) };
         if needed == 0 {
             return match probe {
                 Ok(()) => Ok(Vec::new()),
@@ -1437,13 +1534,26 @@ mod win {
             };
         }
         let mut words = vec![0u64; (needed as usize).div_ceil(8) + 1];
-        let bytes = unsafe { std::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), needed as usize) };
-        unsafe { EnumPrintersW(flags, PCWSTR::null(), 2, Some(bytes), &mut needed, &mut returned) }
-            .map_err(printer_failure)?;
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), needed as usize)
+        };
+        unsafe {
+            EnumPrintersW(
+                flags,
+                PCWSTR::null(),
+                2,
+                Some(bytes),
+                &mut needed,
+                &mut returned,
+            )
+        }
+        .map_err(printer_failure)?;
         if returned == 0 {
             return Ok(Vec::new());
         }
-        let infos = unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<PRINTER_INFO_2W>(), returned as usize) };
+        let infos = unsafe {
+            std::slice::from_raw_parts(words.as_ptr().cast::<PRINTER_INFO_2W>(), returned as usize)
+        };
         let mut printers = Vec::new();
         for info in infos {
             let name = wide_string(info.pPrinterName);
@@ -1466,7 +1576,11 @@ mod win {
 
     fn printer_failure(error: windows::core::Error) -> String {
         let raw = error.code().0 as u32;
-        let win32 = if raw & 0xFFFF0000 == 0x80070000 { raw & 0xFFFF } else { raw };
+        let win32 = if raw & 0xFFFF0000 == 0x80070000 {
+            raw & 0xFFFF
+        } else {
+            raw
+        };
         if win32 == 1722 {
             return "The print spooler is not running, so printers could not be read.".into();
         }
@@ -2254,7 +2368,8 @@ mod win {
         if name.is_empty() || name.len() > 253 || name.chars().any(char::is_control) {
             return Err("That name cannot be looked up.".into());
         }
-        let encoded = std::ffi::CString::new(name).map_err(|_| "That name cannot be looked up.".to_string())?;
+        let encoded = std::ffi::CString::new(name)
+            .map_err(|_| "That name cannot be looked up.".to_string())?;
         let mut records: *mut DNS_RECORDA = std::ptr::null_mut();
         let error = unsafe {
             DnsQuery_A(
@@ -2287,7 +2402,9 @@ mod win {
     pub(super) fn diagnose(host: &HostAddress, role: &str) -> Result<DeviceProbe, String> {
         startup()?;
         let address = match host {
-            HostAddress::V4(octets) => format!("{}.{}.{}.{}", octets[0], octets[1], octets[2], octets[3]),
+            HostAddress::V4(octets) => {
+                format!("{}.{}.{}.{}", octets[0], octets[1], octets[2], octets[3])
+            }
             HostAddress::V6(text) => text.clone(),
         };
         let name = match host {
@@ -2296,12 +2413,21 @@ mod win {
         };
         let ping = match host {
             HostAddress::V4(octets) => ping_ipv4(*octets, 4, 700),
-            HostAddress::V6(_) => ping_report(0, &[], "IPv6 ping is not available. Port checks still ran"),
+            HostAddress::V6(_) => {
+                ping_report(0, &[], "IPv6 ping is not available. Port checks still ran")
+            }
         };
         let route = route_text(host);
         let ports = probe_ports(host, role);
         let summary = probe_summary(&address, &name, &ping, &ports, &route);
-        Ok(DeviceProbe { address, name, ping, route, ports, summary })
+        Ok(DeviceProbe {
+            address,
+            name,
+            ping,
+            route,
+            ports,
+            summary,
+        })
     }
 
     pub(super) fn wake(mac: [u8; 6]) -> Result<WakeResult, String> {
@@ -2311,8 +2437,13 @@ mod win {
         let enabled = 1i32.to_ne_bytes();
         let broadcast = unsafe { setsockopt(sock, SOL_SOCKET, SO_BROADCAST, Some(&enabled)) };
         if broadcast != 0 {
-            unsafe { closesocket(sock); }
-            return Err(win_error("allow the wake broadcast", unsafe { WSAGetLastError().0 } as u32));
+            unsafe {
+                closesocket(sock);
+            }
+            return Err(win_error(
+                "allow the wake broadcast",
+                unsafe { WSAGetLastError().0 } as u32,
+            ));
         }
         let mut sent = false;
         let mut last_error = 0i32;
@@ -2333,7 +2464,9 @@ mod win {
                 last_error = unsafe { WSAGetLastError().0 };
             }
         }
-        unsafe { closesocket(sock); }
+        unsafe {
+            closesocket(sock);
+        }
         if !sent {
             return Err(win_error("send the wake packet", last_error as u32));
         }
@@ -2395,7 +2528,11 @@ mod win {
             }
         });
         let summary = network_summary(&gateways, &dns);
-        Ok(NetworkCheck { summary, gateways, dns })
+        Ok(NetworkCheck {
+            summary,
+            gateways,
+            dns,
+        })
     }
 
     pub(super) fn flush_dns() -> Result<String, String> {
@@ -2469,7 +2606,11 @@ mod win {
     fn probe_ports(host: &HostAddress, role: &str) -> Vec<PortProbe> {
         let plan = port_plan(role);
         let mut ports = vec![
-            PortProbe { port: 0, label: String::new(), open: false };
+            PortProbe {
+                port: 0,
+                label: String::new(),
+                open: false
+            };
             plan.len()
         ];
         std::thread::scope(|scope| {
@@ -2495,7 +2636,9 @@ mod win {
         let mut nonblocking = 1u32;
         let mode = unsafe { ioctlsocket(sock, FIONBIO, &mut nonblocking) };
         if mode != 0 {
-            unsafe { closesocket(sock); }
+            unsafe {
+                closesocket(sock);
+            }
             return false;
         }
         let connected = match host {
@@ -2511,7 +2654,9 @@ mod win {
             }
             HostAddress::V6(text) => {
                 let Some(destination) = ipv6_socket(text, port) else {
-                    unsafe { closesocket(sock); }
+                    unsafe {
+                        closesocket(sock);
+                    }
                     return false;
                 };
                 unsafe {
@@ -2529,13 +2674,18 @@ mod win {
             let mut writers = FD_SET::default();
             writers.fd_count = 1;
             writers.fd_array[0] = sock;
-            let timeout = TIMEVAL { tv_sec: 0, tv_usec: 500_000 };
+            let timeout = TIMEVAL {
+                tv_sec: 0,
+                tv_usec: 500_000,
+            };
             let ready = unsafe { select(0, None, Some(&mut writers), None, Some(&timeout)) };
             ready > 0 && writers.fd_count > 0 && socket_error(sock) == 0
         } else {
             false
         };
-        unsafe { closesocket(sock); }
+        unsafe {
+            closesocket(sock);
+        }
         open
     }
 
@@ -2554,7 +2704,8 @@ mod win {
         }
         let mut route = MIB_IPFORWARD_ROW2::default();
         let mut source = SOCKADDR_INET::default();
-        let error = unsafe { GetBestRoute2(None, 0, None, &destination, 0, &mut route, &mut source) };
+        let error =
+            unsafe { GetBestRoute2(None, 0, None, &destination, 0, &mut route, &mut source) };
         if error.0 != 0 {
             return String::new();
         }
@@ -2635,17 +2786,23 @@ mod win {
             }
             Ok(HostAddress::V6(text)) => {
                 let Some(destination) = ipv6_socket(&text, 53) else {
-                    unsafe { closesocket(sock); }
+                    unsafe {
+                        closesocket(sock);
+                    }
                     return (false, "That DNS address could not be used.".into());
                 };
                 let v6 = match udp_socket_v6() {
                     Ok(v6) => v6,
                     Err(error) => {
-                        unsafe { closesocket(sock); }
+                        unsafe {
+                            closesocket(sock);
+                        }
                         return (false, error);
                     }
                 };
-                unsafe { closesocket(sock); }
+                unsafe {
+                    closesocket(sock);
+                }
                 let wrote = unsafe {
                     sendto(
                         v6,
@@ -2658,38 +2815,59 @@ mod win {
                 return finish_dns(v6, wrote, packet.len());
             }
             _ => {
-                unsafe { closesocket(sock); }
+                unsafe {
+                    closesocket(sock);
+                }
                 return (false, "That DNS address could not be used.".into());
             }
         };
         finish_dns(sock, sent, packet.len())
     }
 
-    fn finish_dns(sock: windows::Win32::Networking::WinSock::SOCKET, wrote: i32, size: usize) -> (bool, String) {
+    fn finish_dns(
+        sock: windows::Win32::Networking::WinSock::SOCKET,
+        wrote: i32,
+        size: usize,
+    ) -> (bool, String) {
         if wrote != size as i32 {
             let code = unsafe { WSAGetLastError().0 };
-            unsafe { closesocket(sock); }
+            unsafe {
+                closesocket(sock);
+            }
             return (false, format!("The DNS query was not sent (error {code})."));
         }
         let mut readers = FD_SET::default();
         readers.fd_count = 1;
         readers.fd_array[0] = sock;
-        let timeout = TIMEVAL { tv_sec: 1, tv_usec: 200_000 };
+        let timeout = TIMEVAL {
+            tv_sec: 1,
+            tv_usec: 200_000,
+        };
         let ready = unsafe { select(0, Some(&mut readers), None, None, Some(&timeout)) };
         if ready <= 0 {
-            unsafe { closesocket(sock); }
+            unsafe {
+                closesocket(sock);
+            }
             return (false, format!("No answer for {DNS_PROBE_NAME}."));
         }
         let mut buffer = [0u8; 512];
         let got = unsafe { recvfrom(sock, &mut buffer, 0, None, None) };
-        unsafe { closesocket(sock); }
+        unsafe {
+            closesocket(sock);
+        }
         if got < 12 {
-            return (false, format!("The reply from port 53 was too short to be an answer."));
+            return (
+                false,
+                format!("The reply from port 53 was too short to be an answer."),
+            );
         }
         if dns_has_answer(&buffer[..got as usize]) {
             (true, format!("Resolved {DNS_PROBE_NAME}."))
         } else {
-            (false, format!("Answered, but did not resolve {DNS_PROBE_NAME}."))
+            (
+                false,
+                format!("Answered, but did not resolve {DNS_PROBE_NAME}."),
+            )
         }
     }
 
@@ -2707,11 +2885,13 @@ mod win {
     }
 
     fn udp_socket() -> Result<windows::Win32::Networking::WinSock::SOCKET, String> {
-        unsafe { socket(AF_INET.0 as i32, SOCK_DGRAM, IPPROTO_UDP.0) }.map_err(|error| error.to_string())
+        unsafe { socket(AF_INET.0 as i32, SOCK_DGRAM, IPPROTO_UDP.0) }
+            .map_err(|error| error.to_string())
     }
 
     fn udp_socket_v6() -> Result<windows::Win32::Networking::WinSock::SOCKET, String> {
-        unsafe { socket(AF_INET6.0 as i32, SOCK_DGRAM, IPPROTO_UDP.0) }.map_err(|error| error.to_string())
+        unsafe { socket(AF_INET6.0 as i32, SOCK_DGRAM, IPPROTO_UDP.0) }
+            .map_err(|error| error.to_string())
     }
 
     fn socket_error(sock: windows::Win32::Networking::WinSock::SOCKET) -> i32 {
@@ -2747,7 +2927,13 @@ mod win {
         address.sin6_family = AF_INET6;
         address.sin6_port = port.to_be();
         let encoded = std::ffi::CString::new(text).ok()?;
-        let parsed = unsafe { inet_pton(AF_INET6.0 as i32, windows::core::PCSTR(encoded.as_ptr().cast()), (&raw mut address.sin6_addr).cast()) };
+        let parsed = unsafe {
+            inet_pton(
+                AF_INET6.0 as i32,
+                windows::core::PCSTR(encoded.as_ptr().cast()),
+                (&raw mut address.sin6_addr).cast(),
+            )
+        };
         if parsed == 1 { Some(address) } else { None }
     }
 
@@ -2759,7 +2945,10 @@ mod win {
                     if bytes.s_b1 == 0 && bytes.s_b2 == 0 && bytes.s_b3 == 0 && bytes.s_b4 == 0 {
                         return "0.0.0.0".into();
                     }
-                    format!("{}.{}.{}.{}", bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4)
+                    format!(
+                        "{}.{}.{}.{}",
+                        bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4
+                    )
                 }
                 family if family == AF_INET6 => format_ipv6(address.Ipv6.sin6_addr.u.Byte),
                 _ => String::new(),
@@ -2793,9 +2982,9 @@ mod win {
 mod tests {
     use super::{
         DnsCheck, GatewayCheck, LanNeighbor, PortProbe, PrinterFacts, assemble_printer,
-        bluetooth_kind, dns_has_answer, dns_query_packet, format_ipv6, format_mac, magic_packet,
-        network_summary, parse_mac, ping_report, port_plan, printer_address, printer_kind,
-        probe_summary, ptr_name, wifi_channel, xml_escape, classify_address,
+        bluetooth_kind, classify_address, dns_has_answer, dns_query_packet, format_ipv6,
+        format_mac, magic_packet, network_summary, parse_mac, ping_report, port_plan,
+        printer_address, printer_kind, probe_summary, ptr_name, wifi_channel, xml_escape,
     };
 
     fn facts(name: &str, port: &str, status: u32, attributes: u32) -> PrinterFacts {
@@ -2813,8 +3002,14 @@ mod tests {
 
     #[test]
     fn an_ip_port_is_a_network_printer() {
-        assert_eq!(printer_address("IP_192.168.1.20").as_deref(), Some("192.168.1.20"));
-        assert_eq!(printer_kind("Office", "HP", "IP_192.168.1.20", 0), "network");
+        assert_eq!(
+            printer_address("IP_192.168.1.20").as_deref(),
+            Some("192.168.1.20")
+        );
+        assert_eq!(
+            printer_kind("Office", "HP", "IP_192.168.1.20", 0),
+            "network"
+        );
     }
 
     #[test]
@@ -2846,9 +3041,23 @@ mod tests {
 
     #[test]
     fn pdf_and_onenote_are_virtual_printers() {
-        assert_eq!(printer_kind("Microsoft Print to PDF", "Microsoft Print to PDF", "PORTPROMPT:", 0), "virtual");
-        assert_eq!(printer_kind("Fax", "Microsoft Shared Fax Driver", "SHRFAX:", 0), "virtual");
-        assert_eq!(printer_kind("HP LaserJet Fax", "HP LaserJet", "IP_192.168.1.40", 16), "network");
+        assert_eq!(
+            printer_kind(
+                "Microsoft Print to PDF",
+                "Microsoft Print to PDF",
+                "PORTPROMPT:",
+                0
+            ),
+            "virtual"
+        );
+        assert_eq!(
+            printer_kind("Fax", "Microsoft Shared Fax Driver", "SHRFAX:", 0),
+            "virtual"
+        );
+        assert_eq!(
+            printer_kind("HP LaserJet Fax", "HP LaserJet", "IP_192.168.1.40", 16),
+            "network"
+        );
     }
 
     #[test]
@@ -2882,8 +3091,18 @@ mod tests {
         let lost = ping_report(4, &[], "");
         assert_eq!(lost.received, 0);
         assert!(lost.note.contains("No replies"));
-        let ports = vec![PortProbe { port: 9100, label: "JetDirect".into(), open: true }];
-        let summary = probe_summary("192.168.1.20", "", &ping, &ports, "It is on-link through Ethernet.");
+        let ports = vec![PortProbe {
+            port: 9100,
+            label: "JetDirect".into(),
+            open: true,
+        }];
+        let summary = probe_summary(
+            "192.168.1.20",
+            "",
+            &ping,
+            &ports,
+            "It is on-link through Ethernet.",
+        );
         assert!(summary.contains("answered ping in 2 ms"));
         assert!(summary.contains("Open: JetDirect."));
         assert!(port_plan("printer").iter().any(|(port, _)| *port == 9100));
