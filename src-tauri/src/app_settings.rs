@@ -220,6 +220,8 @@ struct PortableFile {
     mega_clip: crate::megaclip::MegaClipFile,
     #[serde(default)]
     steps: crate::steps::StepsFile,
+    #[serde(default)]
+    screen_dimmer: crate::screen_dimmer::ScreenDimmerFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -328,6 +330,7 @@ impl Default for PortableFile {
             deep_search: crate::deep_search::DeepSearchFile::default(),
             mega_clip: crate::megaclip::MegaClipFile::default(),
             steps: crate::steps::StepsFile::default(),
+            screen_dimmer: crate::screen_dimmer::ScreenDimmerFile::default(),
         }
     }
 }
@@ -694,6 +697,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("steps")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        screen_dimmer: settings
+            .get("screenDimmer")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -729,6 +736,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("deepSearch", json!(file.deep_search));
     store.set("megaClip", json!(file.mega_clip));
     store.set("steps", json!(file.steps));
+    store.set("screenDimmer", json!(file.screen_dimmer));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -896,6 +904,7 @@ impl PortableFile {
         self.deep_search.normalize();
         self.mega_clip.normalize();
         self.steps.normalize();
+        self.screen_dimmer.normalize();
     }
 }
 
@@ -1006,6 +1015,26 @@ pub fn save_always_on_top(
     next.normalize();
     let saved = next.clone();
     save_section(app, move |file| file.always_on_top = next)?;
+    Ok(saved)
+}
+
+pub fn load_screen_dimmer(
+    app: &AppHandle,
+) -> Result<crate::screen_dimmer::ScreenDimmerFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.screen_dimmer;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_screen_dimmer(
+    app: &AppHandle,
+    mut next: crate::screen_dimmer::ScreenDimmerFile,
+) -> Result<crate::screen_dimmer::ScreenDimmerFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.screen_dimmer = next)?;
     Ok(saved)
 }
 
@@ -1427,6 +1456,10 @@ mod tests {
         assert!(loaded.deep_search.show_ignore);
         assert_eq!(loaded.mega_clip, crate::megaclip::MegaClipFile::default());
         assert_eq!(loaded.steps, crate::steps::StepsFile::default());
+        assert_eq!(
+            loaded.screen_dimmer,
+            crate::screen_dimmer::ScreenDimmerFile::default()
+        );
         assert!(
             loaded
                 .color_picker
@@ -1461,6 +1494,9 @@ mod tests {
         next.steps.scope = "window".into();
         next.steps.mask_all_text = true;
         next.steps.excluded_apps.push("secret.exe".into());
+        next.screen_dimmer.enabled = true;
+        next.screen_dimmer.master_brightness = 55;
+        next.screen_dimmer.master_temperature = 3800;
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1504,6 +1540,10 @@ mod tests {
         assert_eq!(saved.steps.scope, "window");
         assert!(saved.steps.mask_all_text);
         assert!(saved.steps.excluded_apps.iter().any(|app| app == "secret.exe"));
+        assert!(raw.contains("\"screenDimmer\""));
+        assert!(saved.screen_dimmer.enabled);
+        assert_eq!(saved.screen_dimmer.master_brightness, 55);
+        assert_eq!(saved.screen_dimmer.master_temperature, 3800);
         let again = saved.clone().normalize();
         assert_eq!(again, saved);
 

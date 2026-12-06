@@ -55,6 +55,11 @@ import { MegaClip } from "./components/Modules/MegaClip/MegaClip";
 import { Present } from "./components/Modules/Present/Present";
 import { Record } from "./components/Modules/Record/Record";
 import { StepsRecorder } from "./components/Modules/StepsRecorder/StepsRecorder";
+import { ScreenDimmer } from "./components/Modules/ScreenDimmer/ScreenDimmer";
+import { ShellMenuView } from "./components/Modules/ShellMenuView/ShellMenuView";
+import { ShellExView } from "./components/Modules/ShellExView/ShellExView";
+import { SymlinkCreator } from "./components/Modules/SymlinkCreator/SymlinkCreator";
+import { EnvEditor } from "./components/Modules/EnvEditor/EnvEditor";
 
 function keepUnlockedSnippets(current: ExpansionState, next: ExpansionState): ExpansionState {
   if (!next.locked || next.snippets.length > 0) {
@@ -371,6 +376,11 @@ export function HomePage() {
           {tool === "steps-recorder" ? <StepsRecorder /> : null}
           {tool === "present" ? <Present /> : null}
           {tool === "megaclip" ? <MegaClip /> : null}
+          {tool === "screen-dimmer" ? <ScreenDimmer /> : null}
+          {tool === "shell-menu-view" ? <ShellMenuView /> : null}
+          {tool === "shellex-view" ? <ShellExView /> : null}
+          {tool === "symlink-creator" ? <SymlinkCreator /> : null}
+          {tool === "env-editor" ? <EnvEditor /> : null}
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {tool === "processes" ? <Processes /> : null}
           {tool === "startup-apps" ? <StartupApps /> : null}

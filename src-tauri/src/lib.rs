@@ -10,6 +10,7 @@ mod deep_search;
 mod desktop_app_details;
 mod desktop_apps;
 mod dev_feedback;
+mod env_editor;
 mod excel;
 mod expansion;
 mod explorer_restart;
@@ -32,13 +33,17 @@ mod record;
 mod recycle_bin;
 mod rename;
 mod screen_capture;
+mod screen_dimmer;
 mod screen_ruler;
+mod shell_menu_view;
+mod shellex_view;
 mod shred;
 mod startup;
 mod startup_apps;
 mod stay_awake;
 mod steps;
 mod storage;
+mod symlink_creator;
 mod taskbar;
 mod terminal;
 mod update;
@@ -131,6 +136,9 @@ fn save_app_settings(
     }
     if let Some(megaclip) = app.try_state::<megaclip::MegaClip>() {
         megaclip.reload();
+    }
+    if let Some(dimmer) = app.try_state::<screen_dimmer::ScreenDimmer>() {
+        dimmer.reload();
     }
     Ok(saved)
 }
@@ -1121,6 +1129,189 @@ async fn network_devices_check() -> Result<network_devices::NetworkCheck, String
 }
 
 #[tauri::command]
+fn screen_dimmer_state(
+    dimmer: tauri::State<'_, screen_dimmer::ScreenDimmer>,
+) -> screen_dimmer::ScreenDimmerState {
+    dimmer.state()
+}
+
+#[tauri::command]
+fn screen_dimmer_save(
+    dimmer: tauri::State<'_, screen_dimmer::ScreenDimmer>,
+    settings: screen_dimmer::ScreenDimmerFile,
+) -> Result<screen_dimmer::ScreenDimmerState, String> {
+    dimmer.save(settings)
+}
+
+#[tauri::command]
+fn screen_dimmer_toggle(
+    dimmer: tauri::State<'_, screen_dimmer::ScreenDimmer>,
+) -> Result<screen_dimmer::ScreenDimmerState, String> {
+    dimmer.toggle()
+}
+
+#[tauri::command]
+fn screen_dimmer_reset(
+    dimmer: tauri::State<'_, screen_dimmer::ScreenDimmer>,
+) -> Result<screen_dimmer::ScreenDimmerState, String> {
+    dimmer.reset()
+}
+
+#[tauri::command]
+fn screen_dimmer_refresh(
+    dimmer: tauri::State<'_, screen_dimmer::ScreenDimmer>,
+) -> screen_dimmer::ScreenDimmerState {
+    dimmer.refresh()
+}
+
+#[tauri::command]
+async fn shell_menu_list() -> Result<Vec<shell_menu_view::ShellMenuItem>, String> {
+    tauri::async_runtime::spawn_blocking(shell_menu_view::list)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn shell_menu_set_enabled(id: String, enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shell_menu_view::set_enabled(&id, enabled))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn shell_menu_set_extended(id: String, extended: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shell_menu_view::set_extended(&id, extended))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn shell_open_regedit(registry_key: String) -> Result<(), String> {
+    shell_menu_view::open_in_regedit(&registry_key)
+}
+
+#[tauri::command]
+async fn shellex_list() -> Result<Vec<shellex_view::ShellExItem>, String> {
+    tauri::async_runtime::spawn_blocking(shellex_view::list)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn shellex_set_enabled(
+    clsid: String,
+    bitness: String,
+    enabled: bool,
+) -> Result<shellex_view::BlockedScope, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        shellex_view::set_enabled(&clsid, &bitness, enabled)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn symlink_env_status() -> symlink_creator::SymlinkEnvStatus {
+    symlink_creator::env_status()
+}
+
+#[tauri::command]
+fn symlink_open_developer_settings() -> Result<(), String> {
+    symlink_creator::open_developer_settings()
+}
+
+#[tauri::command]
+async fn symlink_create(
+    request: symlink_creator::CreateLinkRequest,
+) -> Result<symlink_creator::CreateLinkResult, String> {
+    tauri::async_runtime::spawn_blocking(move || symlink_creator::create_link(request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn symlink_inspect(path: String) -> Result<symlink_creator::InspectLinkResult, String> {
+    tauri::async_runtime::spawn_blocking(move || symlink_creator::inspect_path(&path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn symlink_scan(
+    folder: String,
+    max_depth: u32,
+) -> Result<Vec<symlink_creator::ScannedLink>, String> {
+    tauri::async_runtime::spawn_blocking(move || symlink_creator::scan_folder(&folder, max_depth))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn symlink_delete(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || symlink_creator::delete_link(&path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_snapshot() -> Result<env_editor::EnvSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(env_editor::snapshot)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_save(write: env_editor::EnvVarWrite) -> Result<env_editor::EnvSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || env_editor::save_var(write))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_delete(
+    scope: env_editor::EnvScope,
+    name: String,
+) -> Result<env_editor::EnvSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || env_editor::delete_var(scope, name))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_where(query: String) -> Result<Vec<env_editor::WhereMatch>, String> {
+    tauri::async_runtime::spawn_blocking(move || env_editor::where_in_path(query))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_export(path: String, format: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || env_editor::export_backup(path, format))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_preview_import(path: String) -> Result<env_editor::ImportPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || env_editor::preview_import(path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn env_editor_apply_import(
+    path: String,
+    include_system: bool,
+    include_user: bool,
+) -> Result<env_editor::EnvSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        env_editor::apply_import(path, include_system, include_user)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn network_devices_flush_dns() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(network_devices::flush_dns)
         .await
@@ -1260,6 +1451,7 @@ pub fn run() {
             app.manage(pantherbar);
             app.manage(launcher::Launcher::start(app.handle().clone()));
             app.manage(always_on_top::AlwaysOnTop::start(app.handle().clone()));
+            app.manage(screen_dimmer::ScreenDimmer::start(app.handle().clone()));
             app.manage(screen_ruler::ScreenRuler::start(app.handle().clone()));
             app.manage(color_picker::ColorPicker::start(app.handle().clone()));
             app.manage(record::Record::start(app.handle().clone()));
@@ -1525,6 +1717,30 @@ pub fn run() {
             present::commands::present_finish_place,
             present::commands::present_hold_escape,
             present::commands::present_release_cursor,
+            screen_dimmer_state,
+            screen_dimmer_save,
+            screen_dimmer_toggle,
+            screen_dimmer_reset,
+            screen_dimmer_refresh,
+            shell_menu_list,
+            shell_menu_set_enabled,
+            shell_menu_set_extended,
+            shell_open_regedit,
+            shellex_list,
+            shellex_set_enabled,
+            symlink_env_status,
+            symlink_open_developer_settings,
+            symlink_create,
+            symlink_inspect,
+            symlink_scan,
+            symlink_delete,
+            env_editor_snapshot,
+            env_editor_save,
+            env_editor_delete,
+            env_editor_where,
+            env_editor_export,
+            env_editor_preview_import,
+            env_editor_apply_import,
             dev_feedback_probe,
             dev_feedback_push
         ])
@@ -1545,6 +1761,7 @@ pub fn run() {
                 record::abandon();
                 steps::abandon();
                 present::shutdown();
+                screen_dimmer::shutdown();
                 if let Some(search) = app.try_state::<deep_search::DeepSearch>() {
                     search.cancel();
                 }

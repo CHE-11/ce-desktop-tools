@@ -33,6 +33,11 @@ export const TOOLS = [
   { id: "steps-recorder", label: "Recorder - Steps", lockable: false },
   { id: "present", label: "Present", lockable: false },
   { id: "megaclip", label: "MegaClip", lockable: false },
+  { id: "screen-dimmer", label: "Screen Dimmer", lockable: false },
+  { id: "shell-menu-view", label: "Shell Menu Viewer", lockable: false },
+  { id: "shellex-view", label: "ShellExViewer", lockable: false },
+  { id: "symlink-creator", label: "Symlink Creator", lockable: false },
+  { id: "env-editor", label: "Environment Editor", lockable: false },
 ] as const;
 
 export type ToolId = (typeof TOOLS)[number]["id"];

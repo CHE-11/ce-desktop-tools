@@ -21,9 +21,10 @@ pub enum HotkeyId {
     Record = 4,
     Present = 5,
     Steps = 6,
+    ScreenDimmer = 7,
 }
 
-const COUNT: usize = 7;
+const COUNT: usize = 8;
 const ALL: [HotkeyId; COUNT] = [
     HotkeyId::Launcher,
     HotkeyId::AlwaysOnTop,
@@ -32,6 +33,7 @@ const ALL: [HotkeyId; COUNT] = [
     HotkeyId::Record,
     HotkeyId::Present,
     HotkeyId::Steps,
+    HotkeyId::ScreenDimmer,
 ];
 
 impl HotkeyId {
@@ -48,6 +50,7 @@ impl HotkeyId {
             HotkeyId::Record => "Record",
             HotkeyId::Present => "Present",
             HotkeyId::Steps => "Recorder - Steps",
+            HotkeyId::ScreenDimmer => "Screen Dimmer",
         }
     }
 }
@@ -165,6 +168,7 @@ fn dispatch(app: &AppHandle, id: HotkeyId) {
         HotkeyId::Record => crate::record::hotkey(app),
         HotkeyId::Present => crate::present::hotkey(app),
         HotkeyId::Steps => crate::steps::hotkey(app),
+        HotkeyId::ScreenDimmer => crate::screen_dimmer::hotkey(app),
     }
 }
 

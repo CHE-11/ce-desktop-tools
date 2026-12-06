@@ -34,14 +34,14 @@ const CATEGORIES: readonly Category[] = [
     label: "Files & folders",
     summary: "Find, rename, sort, and open files the way you want.",
     accent: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
-    modules: ["deep-search", "file-tools", "rename", "folder-rules", "file-associations", "add-to-desktop"],
+    modules: ["deep-search", "file-tools", "rename", "folder-rules", "file-associations", "add-to-desktop", "symlink-creator"],
   },
   {
     id: "system",
     label: "System",
     summary: "See what runs on this computer and free up space.",
     accent: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
-    modules: ["launcher", "terminal", "processes", "startup-apps", "permissions", "storage", "recycle-bin", "bleachbit"],
+    modules: ["launcher", "terminal", "processes", "startup-apps", "shell-menu-view", "shellex-view", "env-editor", "permissions", "storage", "recycle-bin", "bleachbit"],
   },
   {
     id: "network",
@@ -55,7 +55,7 @@ const CATEGORIES: readonly Category[] = [
     label: "Screen & capture",
     summary: "Measure, pick colors, record, and present.",
     accent: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
-    modules: ["always-on-top", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
+    modules: ["always-on-top", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
   },
 ];
 
@@ -93,6 +93,11 @@ const DESCRIPTIONS: Record<ModuleId, string> = {
   record: "Record a screen, window, or region with your voice and camera.",
   "steps-recorder": "Record clicks and typing as numbered steps with screenshots.",
   present: "Point, spotlight, zoom, and draw on screen while you share it.",
+  "screen-dimmer": "Dim brightness and warm the color temperature across all monitors with click-through overlays.",
+  "shell-menu-view": "View, disable, or make static Windows Explorer right-click menu items Shift-only.",
+  "shellex-view": "Inspect COM Shell Extensions (context menus, icon overlays, previews) and block buggy DLLs.",
+  "symlink-creator": "Create symbolic links, directory junctions, and hard links, and inspect or clean up existing links.",
+  "env-editor": "Edit System and User environment variables, reorder and clean PATH entries, and locate commands via where.",
 };
 
 const TOOL_BY_ID = new Map(TOOLS.map((entry) => [entry.id, entry]));

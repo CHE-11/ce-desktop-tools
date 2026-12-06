@@ -733,8 +733,21 @@ fn wide_text(buffer: &[u16]) -> String {
     String::from_utf16_lossy(&buffer[..end]).trim().to_string()
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FileVersionMetadata {
+    pub company: Option<String>,
+    pub description: Option<String>,
+    pub product: Option<String>,
+    pub version: Option<String>,
+}
+
+#[cfg(not(windows))]
+pub(crate) fn read_file_metadata(_path: &Path) -> FileVersionMetadata {
+    FileVersionMetadata::default()
+}
+
 #[cfg(windows)]
-pub(crate) fn read_file_version(path: &Path) -> (Option<String>, Option<String>) {
+pub(crate) fn read_file_metadata(path: &Path) -> FileVersionMetadata {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
 
@@ -742,33 +755,38 @@ pub(crate) fn read_file_version(path: &Path) -> (Option<String>, Option<String>)
     let name = PCWSTR(wide.as_ptr());
     let size = unsafe { GetFileVersionInfoSizeW(name, std::ptr::null_mut()) };
     if size == 0 {
-        return (None, None);
+        return FileVersionMetadata::default();
     }
     let mut block = vec![0u8; size as usize];
     if unsafe { GetFileVersionInfoW(name, 0, size, block.as_mut_ptr().cast()) } == 0 {
-        return (None, None);
+        return FileVersionMetadata::default();
     }
     let (lang, page) = translation(&block);
-    let company = query_version(
-        &block,
-        &format!("\\StringFileInfo\\{lang:04x}{page:04x}\\CompanyName"),
-    )
-    .or_else(|| query_version(&block, "\\StringFileInfo\\040904b0\\CompanyName"))
-    .and_then(clean_publisher);
-    let version = short_version(
+    let query_field = |field: &str| {
         query_version(
             &block,
-            &format!("\\StringFileInfo\\{lang:04x}{page:04x}\\FileVersion"),
+            &format!("\\StringFileInfo\\{lang:04x}{page:04x}\\{field}"),
         )
-        .or_else(|| query_version(&block, "\\StringFileInfo\\040904b0\\FileVersion"))
-        .or_else(|| {
-            query_version(
-                &block,
-                &format!("\\StringFileInfo\\{lang:04x}{page:04x}\\ProductVersion"),
-            )
-        }),
+        .or_else(|| query_version(&block, &format!("\\StringFileInfo\\040904b0\\{field}")))
+    };
+    let company = query_field("CompanyName").and_then(clean_publisher);
+    let description = query_field("FileDescription");
+    let product = query_field("ProductName");
+    let version = short_version(
+        query_field("FileVersion").or_else(|| query_field("ProductVersion")),
     );
-    (company, version)
+    FileVersionMetadata {
+        company,
+        description,
+        product,
+        version,
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn read_file_version(path: &Path) -> (Option<String>, Option<String>) {
+    let meta = read_file_metadata(path);
+    (meta.company, meta.version)
 }
 
 #[cfg(windows)]

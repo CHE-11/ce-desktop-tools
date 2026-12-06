@@ -253,6 +253,31 @@ const TOOLS: &[Entry] = &[
         title: "Present",
         keywords: "spotlight zoom annotate draw presentation",
     },
+    Entry {
+        id: "screen-dimmer",
+        title: "Screen Dimmer",
+        keywords: "brightness dim monitor display overlay night light warm temperature tint",
+    },
+    Entry {
+        id: "shell-menu-view",
+        title: "Shell Menu Viewer",
+        keywords: "context menu right click explorer verb shellmenuview disable",
+    },
+    Entry {
+        id: "shellex-view",
+        title: "ShellExViewer",
+        keywords: "shell extension com clsid shellexview context menu overlay preview explorer",
+    },
+    Entry {
+        id: "symlink-creator",
+        title: "Symlink Creator",
+        keywords: "symbolic link mklink junction hard link symlink reparse point",
+    },
+    Entry {
+        id: "env-editor",
+        title: "Environment Editor",
+        keywords: "environment variables path rapid reg_expand_sz system user where which",
+    },
 ];
 
 const ACTIONS: &[Entry] = &[
