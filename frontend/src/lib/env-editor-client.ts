@@ -6,6 +6,7 @@ import type {
   ImportPreview,
   PathCheck,
   PathCheckRequest,
+  PathDiscovery,
   WhereMatch,
 } from "../../../types/env-editor";
 
@@ -15,6 +16,10 @@ export function envEditorSnapshot() {
 
 export function envEditorCheckPaths(requests: PathCheckRequest[]) {
   return invoke<PathCheck[]>("env_editor_check_paths", { requests });
+}
+
+export function envEditorDiscoverPaths() {
+  return invoke<PathDiscovery>("env_editor_discover_paths");
 }
 
 export function envEditorSave(write: EnvVarWrite) {

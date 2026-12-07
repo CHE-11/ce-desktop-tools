@@ -10,6 +10,7 @@ import {
   FolderOpen,
   GripVertical,
   KeyRound,
+  List,
   Plus,
   RefreshCw,
   Search,
@@ -19,6 +20,7 @@ import {
   Undo2,
   Upload,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import type {
@@ -51,6 +53,13 @@ import { PathPresetPanel } from "./PathPresetPanel";
 
 type ViewMode = "split" | "user" | "system" | "effective";
 type FilterKind = "all" | "issues" | "list" | "expandable";
+type EnvEditorTab = "all" | "addPath" | "newVar";
+
+const TABS: { id: EnvEditorTab; label: string; icon: LucideIcon }[] = [
+  { id: "all", label: "All Variables", icon: List },
+  { id: "addPath", label: "Add to PATH", icon: Sparkles },
+  { id: "newVar", label: "New Variable", icon: Plus },
+];
 
 interface UndoAction {
   label: string;
@@ -303,6 +312,8 @@ export function EnvEditor() {
     return entryMap.get(`${draft.scope}:${targetName}`) ?? null;
   }, [draft, entryMap]);
 
+  const creatingVar = draft?.isNew === true;
+
   const draftValue = useMemo(() => {
     if (!draft) {
       return "";
@@ -320,8 +331,28 @@ export function EnvEditor() {
   }, []);
 
   const startNewVar = useCallback((scope: EnvScope) => {
+    setShowPresets(false);
     setDraft(blankDraft(scope));
   }, []);
+
+  const activeTab: EnvEditorTab = showPresets ? "addPath" : creatingVar ? "newVar" : "all";
+
+  const selectTab = useCallback(
+    (next: EnvEditorTab) => {
+      if (next === activeTab) {
+        return;
+      }
+      if (next === "newVar") {
+        startNewVar("user");
+        return;
+      }
+      if (creatingVar) {
+        setDraft(null);
+      }
+      setShowPresets(next === "addPath");
+    },
+    [activeTab, creatingVar, startNewVar],
+  );
 
   const toggleExpandTree = useCallback((key: string) => {
     setExpandedVars((prev) => {
@@ -990,7 +1021,7 @@ export function EnvEditor() {
   return (
     <section id="env-editor-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header id="env-editor-header" className="flex flex-col gap-3 border-b border-zinc-800 px-4 py-3">
-        <div id="env-editor-header-row" className="flex flex-wrap items-start justify-between gap-3">
+        <div id="env-editor-header-row" className="flex items-start gap-3">
           <div id="env-editor-heading" className="min-w-0">
             <div id="env-editor-title-row" className="flex items-center gap-2">
               <h1 id="env-editor-title" className="text-base font-semibold text-zinc-100">
@@ -1013,6 +1044,47 @@ export function EnvEditor() {
             </p>
           </div>
 
+          <Button
+            id="env-editor-refresh"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw
+              id="env-editor-refresh-icon"
+              className={cn("size-3.5", loading && "animate-spin")}
+              aria-hidden="true"
+            />
+            Refresh
+          </Button>
+        </div>
+
+        <div id="env-editor-toolbar" className="flex flex-wrap items-center justify-between gap-2">
+          <nav id="env-editor-tabs" role="tablist" aria-label="Environment Editor views" className="flex gap-1">
+            {TABS.map((entry) => {
+              const Icon = entry.icon;
+              return (
+                <button
+                  id={`env-editor-tab-${entry.id}`}
+                  key={entry.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === entry.id}
+                  onClick={() => selectTab(entry.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm",
+                    activeTab === entry.id ? "bg-zinc-800 font-medium text-zinc-100" : "text-zinc-400 hover:bg-zinc-800",
+                  )}
+                >
+                  <Icon id={`env-editor-tab-${entry.id}-icon`} className="size-3.5" aria-hidden="true" />
+                  <span id={`env-editor-tab-${entry.id}-label`}>{entry.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
           <div id="env-editor-header-actions" className="flex shrink-0 flex-wrap items-center gap-1.5">
             <Button
               id="env-editor-undo"
@@ -1032,27 +1104,6 @@ export function EnvEditor() {
             <Button id="env-editor-import" variant="outline" size="sm" onClick={() => void handleChooseImport()}>
               <Upload id="env-editor-import-icon" className="size-3.5" aria-hidden="true" />
               Import
-            </Button>
-            <Button
-              id="env-editor-add-path"
-              variant={showPresets ? "secondary" : "outline"}
-              size="sm"
-              onClick={() => setShowPresets((cur) => !cur)}
-            >
-              <Sparkles id="env-editor-add-path-icon" className="size-3.5" aria-hidden="true" />
-              Add to PATH
-            </Button>
-            <Button id="env-editor-new" variant="primary" size="sm" onClick={() => startNewVar("user")}>
-              <Plus id="env-editor-new-icon" className="size-3.5" aria-hidden="true" />
-              New Variable
-            </Button>
-            <Button id="env-editor-refresh" variant="outline" size="sm" disabled={loading} onClick={() => void refresh()}>
-              <RefreshCw
-                id="env-editor-refresh-icon"
-                className={cn("size-3.5", loading && "animate-spin")}
-                aria-hidden="true"
-              />
-              Refresh
             </Button>
           </div>
         </div>
@@ -1146,8 +1197,11 @@ export function EnvEditor() {
         </div>
       ) : null}
 
-      <div id="env-editor-body" className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3">
-        <div id="env-editor-controls" className="flex flex-wrap items-center gap-2">
+      <div
+        id="env-editor-body"
+        className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3", showPresets && "hidden")}
+      >
+        <div id="env-editor-controls" className={cn("flex flex-wrap items-center gap-2", creatingVar && "hidden")}>
           <div id="env-editor-search-wrap" className="relative w-72">
             <Search
               id="env-editor-search-icon"
@@ -1217,7 +1271,10 @@ export function EnvEditor() {
         </div>
 
         {viewMode === "effective" ? (
-          <div id="env-effective-view" className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          <div
+            id="env-effective-view"
+            className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden", creatingVar && "hidden")}
+          >
             <div
               id="env-where-card"
               className="flex flex-col gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3"
@@ -1395,7 +1452,7 @@ export function EnvEditor() {
             </div>
           </div>
         ) : (
-          <div id="env-panes" className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+          <div id="env-panes" className={cn("flex min-h-0 flex-1 flex-col gap-3 lg:flex-row", creatingVar && "hidden")}>
             {viewMode === "split" || viewMode === "system"
               ? renderScopePane("system", systemFiltered, snapshot?.systemRegistryKey ?? "")
               : null}
@@ -1408,7 +1465,10 @@ export function EnvEditor() {
         {draft ? (
           <div
             id="env-editor-drawer"
-            className="flex max-h-[46%] flex-col gap-2.5 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 p-3.5"
+            className={cn(
+              "flex flex-col gap-2.5 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 p-3.5",
+              draft.isNew ? "min-h-0 flex-1" : "max-h-[46%]",
+            )}
           >
             <div id="env-drawer-top" className="flex flex-wrap items-center justify-between gap-2">
               <div id="env-drawer-fields" className="flex flex-wrap items-center gap-2">

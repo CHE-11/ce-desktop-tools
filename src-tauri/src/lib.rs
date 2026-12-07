@@ -26,6 +26,7 @@ mod network_devices;
 mod overlay;
 mod pantherbar;
 mod paste_plain;
+mod path_discovery;
 mod present;
 mod permissions;
 mod processes;
@@ -1277,6 +1278,13 @@ async fn env_editor_check_paths(
 }
 
 #[tauri::command]
+async fn env_editor_discover_paths() -> Result<path_discovery::PathDiscovery, String> {
+    tauri::async_runtime::spawn_blocking(path_discovery::discover)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn env_editor_save(write: env_editor::EnvVarWrite) -> Result<env_editor::EnvSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || env_editor::save_var(write))
         .await
@@ -1753,6 +1761,7 @@ pub fn run() {
             symlink_delete,
             env_editor_snapshot,
             env_editor_check_paths,
+            env_editor_discover_paths,
             env_editor_save,
             env_editor_delete,
             env_editor_where,

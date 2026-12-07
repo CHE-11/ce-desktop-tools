@@ -64,9 +64,20 @@ export interface WhereMatch {
   priority: number;
 }
 
+export type PathPresetCategory =
+  | "languages"
+  | "packages"
+  | "editors"
+  | "devops"
+  | "cloud"
+  | "databases"
+  | "utilities";
+
 export interface PathPreset {
   id: string;
   label: string;
+  category: PathPresetCategory;
+  /** May contain one `*` per folder name, resolved to the newest installed version. */
   dir: string;
   marker?: string;
 }
@@ -78,9 +89,31 @@ export interface PathCheckRequest {
 
 export interface PathCheck {
   dir: string;
+  resolvedDir: string;
   expanded: string;
   exists: boolean;
   markerExists: boolean | null;
+}
+
+export type PathSuggestionReason = "binFolder" | "commandShims" | "cliPrograms";
+
+export interface PathSuggestion {
+  dir: string;
+  expanded: string;
+  label: string;
+  source: string;
+  reason: PathSuggestionReason;
+  commands: string[];
+  commandCount: number;
+  newCommands: string[];
+  newCommandCount: number;
+}
+
+export interface PathDiscovery {
+  suggestions: PathSuggestion[];
+  scannedDirs: number;
+  truncated: boolean;
+  elapsedMs: number;
 }
 
 export interface ImportPreview {

@@ -153,6 +153,8 @@ pub struct PathCheckRequest {
 #[serde(rename_all = "camelCase")]
 pub struct PathCheck {
     pub dir: String,
+    /// `dir` with any `*` segment replaced by the newest matching folder name.
+    pub resolved_dir: String,
     pub expanded: String,
     pub exists: bool,
     pub marker_exists: Option<bool>,
@@ -265,6 +267,115 @@ pub(crate) fn expand_tokens(input: &str, map: &HashMap<String, String>) -> (Stri
     }
 
     (current, unresolved)
+}
+
+/// Resolves a folder pattern such as `%ProgramFiles%\PostgreSQL\*\bin` to the newest
+/// existing match. Returns the resolved raw form (tokens kept) and its expansion. Without a
+/// match, the pattern itself is returned so the caller sees a folder that does not exist.
+pub(crate) fn resolve_dir_pattern(raw: &str, map: &HashMap<String, String>) -> (String, String) {
+    let trimmed = raw.trim();
+    if !trimmed.contains('*') {
+        let (expanded, _) = expand_tokens(trimmed, map);
+        return (trimmed.to_string(), expanded);
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    for segment in trimmed.split('\\') {
+        if !segment.contains('*') {
+            parts.push(segment.to_string());
+            continue;
+        }
+        let (mut base, _) = expand_tokens(&parts.join("\\"), map);
+        if base.ends_with(':') {
+            base.push('\\');
+        }
+        match best_dir_match(Path::new(&base), segment) {
+            Some(name) => parts.push(name),
+            None => {
+                let (expanded, _) = expand_tokens(trimmed, map);
+                return (trimmed.to_string(), expanded);
+            }
+        }
+    }
+
+    let resolved = parts.join("\\");
+    let (expanded, _) = expand_tokens(&resolved, map);
+    (resolved, expanded)
+}
+
+fn best_dir_match(parent: &Path, pattern: &str) -> Option<String> {
+    let entries = std::fs::read_dir(parent).ok()?;
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| glob_match(pattern, name))
+        .max_by(|a, b| natural_cmp(a, b))
+}
+
+/// Case-insensitive match where `*` stands for any run of characters.
+pub(crate) fn glob_match(pattern: &str, name: &str) -> bool {
+    let pattern = pattern.to_ascii_lowercase();
+    let name = name.to_ascii_lowercase();
+    let pieces: Vec<&str> = pattern.split('*').collect();
+    if pieces.len() == 1 {
+        return pattern == name;
+    }
+
+    let first = pieces[0];
+    let last = pieces[pieces.len() - 1];
+    if !name.starts_with(first) || name.len() < first.len() + last.len() || !name.ends_with(last) {
+        return false;
+    }
+    let mut rest = &name[first.len()..name.len() - last.len()];
+    for piece in &pieces[1..pieces.len() - 1] {
+        match rest.find(piece) {
+            Some(at) => rest = &rest[at + piece.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Orders names so that embedded numbers compare by value (`Python313` > `Python39`).
+pub(crate) fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    let mut left = a.chars().peekable();
+    let mut right = b.chars().peekable();
+    loop {
+        match (left.peek().copied(), right.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let mut x_num = String::new();
+                while let Some(c) = left.peek().copied().filter(char::is_ascii_digit) {
+                    x_num.push(c);
+                    left.next();
+                }
+                let mut y_num = String::new();
+                while let Some(c) = right.peek().copied().filter(char::is_ascii_digit) {
+                    y_num.push(c);
+                    right.next();
+                }
+                let x_trim = x_num.trim_start_matches('0');
+                let y_trim = y_num.trim_start_matches('0');
+                let order = x_trim.len().cmp(&y_trim.len()).then_with(|| x_trim.cmp(y_trim));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let order = x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase());
+                if order != Ordering::Equal {
+                    return order;
+                }
+                left.next();
+                right.next();
+            }
+        }
+    }
 }
 
 pub(crate) fn is_list_var(name: &str, raw_value: &str) -> bool {
@@ -671,7 +782,7 @@ mod imp {
         Ok(requests
             .into_iter()
             .map(|request| {
-                let (expanded, _) = expand_tokens(request.dir.trim(), &map);
+                let (resolved_dir, expanded) = resolve_dir_pattern(&request.dir, &map);
                 let dir_path = Path::new(&expanded);
                 let exists = dir_path.is_dir();
                 let marker_exists = request
@@ -682,6 +793,7 @@ mod imp {
                     .map(|marker| exists && dir_path.join(marker).is_file());
                 PathCheck {
                     dir: request.dir,
+                    resolved_dir,
                     expanded,
                     exists,
                     marker_exists,
@@ -1064,5 +1176,37 @@ mod tests {
         let raw = serde_json::to_string(&backup).unwrap();
         let parsed: EnvBackupFile = serde_json::from_str(&raw).unwrap();
         assert_eq!(parsed, backup);
+    }
+
+    #[test]
+    fn glob_and_natural_order_pick_newest_version() {
+        assert!(glob_match("Python3*", "python313"));
+        assert!(glob_match("MySQL Server *", "MySQL Server 8.4"));
+        assert!(glob_match("jdk-*-hotspot", "jdk-21.0.2.13-hotspot"));
+        assert!(!glob_match("jdk-*-hotspot", "jre-21-hotspot"));
+        assert!(!glob_match("Python3*", "Python"));
+
+        assert_eq!(natural_cmp("Python313", "Python39"), std::cmp::Ordering::Greater);
+        assert_eq!(natural_cmp("jdk-17.0.9", "jdk-21.0.1"), std::cmp::Ordering::Less);
+        assert_eq!(natural_cmp("16", "016"), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn resolves_wildcard_folders_and_keeps_tokens() {
+        let root = std::env::temp_dir().join(format!("ce-env-glob-{}", std::process::id()));
+        for version in ["Python39", "Python313", "Python312"] {
+            std::fs::create_dir_all(root.join(version).join("Scripts")).unwrap();
+        }
+        let mut map = HashMap::new();
+        map.insert("demo_root".into(), root.to_string_lossy().into_owned());
+
+        let (resolved, expanded) = resolve_dir_pattern("%DEMO_ROOT%\\Python3*\\Scripts", &map);
+        assert_eq!(resolved, "%DEMO_ROOT%\\Python313\\Scripts");
+        assert_eq!(Path::new(&expanded), root.join("Python313").join("Scripts"));
+
+        let (missing, _) = resolve_dir_pattern("%DEMO_ROOT%\\Ruby*\\bin", &map);
+        assert_eq!(missing, "%DEMO_ROOT%\\Ruby*\\bin");
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }
