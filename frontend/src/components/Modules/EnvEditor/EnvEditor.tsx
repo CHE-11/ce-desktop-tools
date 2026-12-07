@@ -47,6 +47,7 @@ import { shellOpenRegedit } from "../../../lib/shell-menu-client";
 import { storageRelaunchAdmin } from "../../../lib/storage-client";
 import { useConfirm } from "../../../lib/use-confirm";
 import { Button } from "../../Button";
+import { PathPresetPanel } from "./PathPresetPanel";
 
 type ViewMode = "split" | "user" | "system" | "effective";
 type FilterKind = "all" | "issues" | "list" | "expandable";
@@ -194,6 +195,7 @@ export function EnvEditor() {
   const [undoStack, setUndoStack] = useState<UndoAction[]>([]);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [showPresets, setShowPresets] = useState(false);
 
   // Effective PATH & where lookup
   const [whereQuery, setWhereQuery] = useState("");
@@ -446,6 +448,102 @@ export function EnvEditor() {
       setSaving(false);
     }
   }, [report, undoStack]);
+
+  const findOnPath = useCallback(
+    (expanded: string): EnvScope | null => {
+      const key = normalizePathKey(expanded);
+      if (!key || !snapshot) {
+        return null;
+      }
+      const inScope = (scope: EnvScope) =>
+        snapshot.effectivePath.some((item) => item.scope === scope && normalizePathKey(item.expanded) === key);
+      if (inScope("user")) {
+        return "user";
+      }
+      return inScope("system") ? "system" : null;
+    },
+    [snapshot],
+  );
+
+  const appendToUserPath = useCallback(
+    async (dirs: string[], label: string) => {
+      const existing = entryMap.get("user:path");
+      const existingKeys = new Set(
+        (existing?.items ?? []).flatMap((item) => [normalizePathKey(item.raw), normalizePathKey(item.expanded)]),
+      );
+      const toAdd: string[] = [];
+      for (const dir of dirs) {
+        const trimmed = dir.trim();
+        const keys = [normalizePathKey(trimmed), normalizePathKey(expandPreview(trimmed))];
+        if (!trimmed || keys.some((key) => existingKeys.has(key))) {
+          continue;
+        }
+        keys.forEach((key) => existingKeys.add(key));
+        toAdd.push(trimmed);
+      }
+      if (toAdd.length === 0) {
+        report(`${label} is already on User PATH.`);
+        return;
+      }
+
+      const base = (existing?.rawValue ?? "").replace(/;+$/, "");
+      const value = base ? `${base};${toAdd.join(";")}` : toAdd.join(";");
+      const kind: EnvValueKind =
+        !existing || existing.kind === "expandString" || toAdd.some(containsEnvToken) ? "expandString" : existing.kind;
+      const name = existing?.name ?? "Path";
+
+      setSaving(true);
+      try {
+        const next = await envEditorSave({ scope: "user", name, originalName: existing?.name ?? null, kind, value });
+        setSnapshot(next);
+        setUndoStack((prev) =>
+          [
+            existing
+              ? {
+                  label: `Undo adding ${label} to User PATH`,
+                  apply: () =>
+                    envEditorSave({
+                      scope: "user",
+                      name: existing.name,
+                      originalName: name,
+                      kind: existing.kind,
+                      value: existing.rawValue,
+                    }),
+                }
+              : {
+                  label: `Undo adding ${label} to User PATH`,
+                  apply: () => envEditorDelete("user", name),
+                },
+            ...prev,
+          ].slice(0, 15),
+        );
+
+        const savedPath = next.user.find((e) => e.name.toLowerCase() === "path");
+        setDraft((cur) =>
+          cur && !cur.isNew && cur.scope === "user" && cur.originalName?.toLowerCase() === "path" && savedPath
+            ? draftFromEntry(savedPath)
+            : cur,
+        );
+        report(`Added ${label} to User PATH and broadcast WM_SETTINGCHANGE.`);
+      } catch (caught) {
+        report(messageOf(caught), true);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [entryMap, expandPreview, report],
+  );
+
+  const browseAndAppend = useCallback(async () => {
+    const picked = await open({ multiple: true, directory: true, title: "Add folder(s) to User PATH" });
+    if (!picked) {
+      return;
+    }
+    const dirs = Array.isArray(picked) ? picked : [picked];
+    await appendToUserPath(dirs, dirs.length === 1 ? dirs[0] : `${dirs.length} folders`);
+  }, [appendToUserPath]);
+
+  const reportError = useCallback((text: string) => report(text, true), [report]);
 
   const handleBackup = useCallback(async () => {
     const picked = await save({
@@ -935,6 +1033,15 @@ export function EnvEditor() {
               <Upload id="env-editor-import-icon" className="size-3.5" aria-hidden="true" />
               Import
             </Button>
+            <Button
+              id="env-editor-add-path"
+              variant={showPresets ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowPresets((cur) => !cur)}
+            >
+              <Sparkles id="env-editor-add-path-icon" className="size-3.5" aria-hidden="true" />
+              Add to PATH
+            </Button>
             <Button id="env-editor-new" variant="primary" size="sm" onClick={() => startNewVar("user")}>
               <Plus id="env-editor-new-icon" className="size-3.5" aria-hidden="true" />
               New Variable
@@ -981,6 +1088,18 @@ export function EnvEditor() {
             Restart as administrator
           </Button>
         </div>
+      ) : null}
+
+      {showPresets ? (
+        <PathPresetPanel
+          snapshot={snapshot}
+          saving={saving}
+          findOnPath={findOnPath}
+          onAdd={(dir, label) => void appendToUserPath([dir], label)}
+          onBrowse={() => void browseAndAppend()}
+          onClose={() => setShowPresets(false)}
+          onError={reportError}
+        />
       ) : null}
 
       {pendingImport ? (

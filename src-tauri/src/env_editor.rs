@@ -141,8 +141,29 @@ pub struct ImportPreview {
     pub user_count: usize,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathCheckRequest {
+    pub dir: String,
+    #[serde(default)]
+    pub marker: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathCheck {
+    pub dir: String,
+    pub expanded: String,
+    pub exists: bool,
+    pub marker_exists: Option<bool>,
+}
+
 pub fn snapshot() -> Result<EnvSnapshot, String> {
     imp::snapshot()
+}
+
+pub fn check_paths(requests: Vec<PathCheckRequest>) -> Result<Vec<PathCheck>, String> {
+    imp::check_paths(requests)
 }
 
 pub fn save_var(write: EnvVarWrite) -> Result<EnvSnapshot, String> {
@@ -347,6 +368,9 @@ mod imp {
     use super::*;
 
     pub fn snapshot() -> Result<EnvSnapshot, String> {
+        Err("Environment Editor only works on Windows.".into())
+    }
+    pub fn check_paths(_requests: Vec<PathCheckRequest>) -> Result<Vec<PathCheck>, String> {
         Err("Environment Editor only works on Windows.".into())
     }
     pub fn save_var(_write: EnvVarWrite) -> Result<EnvSnapshot, String> {
@@ -637,6 +661,33 @@ mod imp {
             system_registry_key: SYSTEM_REG_PATH.into(),
             user_registry_key: USER_REG_PATH.into(),
         })
+    }
+
+    pub fn check_paths(requests: Vec<PathCheckRequest>) -> Result<Vec<PathCheck>, String> {
+        let system_raw = read_scope_raw(EnvScope::System)?;
+        let user_raw = read_scope_raw(EnvScope::User)?;
+        let map = build_expansion_map(&system_raw, &user_raw);
+
+        Ok(requests
+            .into_iter()
+            .map(|request| {
+                let (expanded, _) = expand_tokens(request.dir.trim(), &map);
+                let dir_path = Path::new(&expanded);
+                let exists = dir_path.is_dir();
+                let marker_exists = request
+                    .marker
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|marker| !marker.is_empty())
+                    .map(|marker| exists && dir_path.join(marker).is_file());
+                PathCheck {
+                    dir: request.dir,
+                    expanded,
+                    exists,
+                    marker_exists,
+                }
+            })
+            .collect())
     }
 
     fn open_write_key(scope: EnvScope) -> Result<RegKey, String> {

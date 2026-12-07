@@ -64,6 +64,25 @@ export interface WhereMatch {
   priority: number;
 }
 
+export interface PathPreset {
+  id: string;
+  label: string;
+  dir: string;
+  marker?: string;
+}
+
+export interface PathCheckRequest {
+  dir: string;
+  marker: string | null;
+}
+
+export interface PathCheck {
+  dir: string;
+  expanded: string;
+  exists: boolean;
+  markerExists: boolean | null;
+}
+
 export interface ImportPreview {
   systemAdd: string[];
   systemChange: string[];

@@ -4,11 +4,17 @@ import type {
   EnvSnapshot,
   EnvVarWrite,
   ImportPreview,
+  PathCheck,
+  PathCheckRequest,
   WhereMatch,
 } from "../../../types/env-editor";
 
 export function envEditorSnapshot() {
   return invoke<EnvSnapshot>("env_editor_snapshot");
+}
+
+export function envEditorCheckPaths(requests: PathCheckRequest[]) {
+  return invoke<PathCheck[]>("env_editor_check_paths", { requests });
 }
 
 export function envEditorSave(write: EnvVarWrite) {

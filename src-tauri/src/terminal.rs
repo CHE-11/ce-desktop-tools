@@ -144,11 +144,7 @@ impl Terminals {
             .map_err(|error| format!("Couldn't write to the console: {error}"))?;
 
         let id = format!("term-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
-        let title = if admin {
-            format!("{} (Admin)", info.label)
-        } else {
-            info.label.clone()
-        };
+        let title = if info.id == "cmd" { "CMD" } else { "PS" }.to_string();
         let session = TerminalSession {
             id: id.clone(),
             shell: info.id.clone(),

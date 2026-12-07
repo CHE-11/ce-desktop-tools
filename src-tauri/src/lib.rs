@@ -1268,6 +1268,15 @@ async fn env_editor_snapshot() -> Result<env_editor::EnvSnapshot, String> {
 }
 
 #[tauri::command]
+async fn env_editor_check_paths(
+    requests: Vec<env_editor::PathCheckRequest>,
+) -> Result<Vec<env_editor::PathCheck>, String> {
+    tauri::async_runtime::spawn_blocking(move || env_editor::check_paths(requests))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn env_editor_save(write: env_editor::EnvVarWrite) -> Result<env_editor::EnvSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || env_editor::save_var(write))
         .await
@@ -1743,6 +1752,7 @@ pub fn run() {
             symlink_scan,
             symlink_delete,
             env_editor_snapshot,
+            env_editor_check_paths,
             env_editor_save,
             env_editor_delete,
             env_editor_where,

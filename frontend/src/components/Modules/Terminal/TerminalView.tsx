@@ -4,7 +4,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type Ref } from "react";
 import type { TerminalSettings } from "../../../../../types/app";
 import type { ShellKind, TerminalSession } from "../../../../../types/terminal";
 import { openUrl } from "../../../lib/app-client";
@@ -24,8 +24,16 @@ export type TerminalViewHandle = {
 type Props = {
   ref?: Ref<TerminalViewHandle>;
   session: TerminalSession;
+  /** Shown on screen. Two views are visible when the terminal is split. */
+  visible: boolean;
+  /** Takes keyboard focus. Only one visible view is active at a time. */
   active: boolean;
+  /** Outlines the view so the focused pane stands out in a split. */
+  highlighted?: boolean;
+  dropHint?: boolean;
+  style?: CSSProperties;
   settings: TerminalSettings;
+  onFocus?: () => void;
   onPaste: (text: string) => void;
   onExit: (code: number | null) => void;
   onZoom: (delta: number) => void;
@@ -180,7 +188,21 @@ function deleteSelectionKeys(term: Terminal) {
   return arrows(end - cursor) + "\x7f".repeat(end - start);
 }
 
-export function TerminalView({ ref, session, active, settings, onPaste, onExit, onZoom, onCopied }: Props) {
+export function TerminalView({
+  ref,
+  session,
+  visible,
+  active,
+  highlighted = false,
+  dropHint = false,
+  style,
+  settings,
+  onFocus,
+  onPaste,
+  onExit,
+  onZoom,
+  onCopied,
+}: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -463,10 +485,23 @@ export function TerminalView({ ref, session, active, settings, onPaste, onExit, 
   return (
     <div
       id={`terminal-view-${session.id}`}
-      className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden p-2", active ? "flex" : "hidden")}
-      style={{ backgroundColor: shellBackground(session.shell) }}
+      className={cn(
+        "relative min-h-0 min-w-0 flex-1 overflow-hidden p-2",
+        visible ? "flex" : "hidden",
+        highlighted && "ring-1 ring-inset ring-sky-500/70",
+      )}
+      style={{ ...style, backgroundColor: shellBackground(session.shell) }}
+      onFocus={onFocus}
     >
       <div id={`terminal-host-${session.id}`} ref={hostRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
+      {dropHint ? (
+        <div
+          id={`terminal-drop-overlay-${session.id}`}
+          className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-sky-500 bg-sky-950/40 px-4 text-center text-sm text-sky-300"
+        >
+          Drop a folder to go there, or a file to insert its path
+        </div>
+      ) : null}
       {searchOpen ? (
         <div
           id={`terminal-search-${session.id}`}
