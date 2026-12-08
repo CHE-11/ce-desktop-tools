@@ -1400,12 +1400,311 @@ fn overlay_modifiers(hook: &HookState, state: &mut [u8; 256]) {
 #[cfg(windows)]
 const INJECT_MARK: usize = 0xCE70_0E01;
 
+/// Citrix keeps the trigger when backspace is sent as a virtual key with scan
+/// code 0: the remote session never deletes it, then the expansion is typed
+/// after. Control keys go out one at a time with the hardware scan code set.
+/// Letters stay on the Unicode path, which Citrix already inserts.
+#[cfg(windows)]
+fn inject_citrix(backspaces: usize, text: &str) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
+        VIRTUAL_KEY, VK_BACK, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_RCONTROL, VK_RETURN,
+        VK_RMENU, VK_RSHIFT, VK_SPACE, VK_TAB,
+    };
+
+    let restore = [
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_LMENU,
+        VK_RMENU,
+    ]
+    .into_iter()
+    .filter(|vk| is_down(vk.0))
+    .collect::<Vec<_>>();
+    for vk in &restore {
+        citrix_key(*vk, true);
+    }
+    for _ in 0..backspaces {
+        citrix_tap(VK_BACK);
+    }
+    if backspaces > 0 && !text.is_empty() {
+        // Unicode and scan-code keys take different paths into the session.
+        // Without a gap the replacement can land before the deletes.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut pending = Vec::new();
+    let mut after_cursor: Option<usize> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == crate::date_expand::CURSOR {
+            flush_unicode(&mut pending);
+            if after_cursor.is_none() {
+                after_cursor = Some(0);
+            }
+            continue;
+        }
+        let control = match ch {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                Some(VK_RETURN)
+            }
+            '\n' => Some(VK_RETURN),
+            '\t' => Some(VK_TAB),
+            ' ' => Some(VK_SPACE),
+            _ => None,
+        };
+        if let Some(vk) = control {
+            flush_unicode(&mut pending);
+            citrix_tap(vk);
+        } else {
+            let mut units = [0u16; 2];
+            let count = ch.encode_utf16(&mut units).len();
+            for unit in units.into_iter().take(count) {
+                push_unicode(&mut pending, unit, false);
+                push_unicode(&mut pending, unit, true);
+            }
+            if let Some(left) = after_cursor.as_mut() {
+                *left += count.saturating_sub(1);
+            }
+        }
+        if let Some(left) = after_cursor.as_mut() {
+            *left += 1;
+        }
+    }
+    flush_unicode(&mut pending);
+    if let Some(left) = after_cursor {
+        for _ in 0..left {
+            citrix_tap(VK_LEFT);
+        }
+    }
+    for vk in restore {
+        citrix_key(vk, false);
+    }
+
+    fn flush_unicode(inputs: &mut Vec<INPUT>) {
+        if inputs.is_empty() {
+            return;
+        }
+        for chunk in inputs.chunks(32) {
+            unsafe {
+                SendInput(chunk, std::mem::size_of::<INPUT>() as i32);
+            }
+        }
+        inputs.clear();
+    }
+
+    fn push_unicode(inputs: &mut Vec<INPUT>, unit: u16, up: bool) {
+        let flags = if up {
+            KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        } else {
+            KEYEVENTF_UNICODE
+        };
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0),
+                    wScan: unit,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: INJECT_MARK,
+                },
+            },
+        });
+    }
+}
+
+/// One key, down then up, with the scan code Citrix forwards.
+#[cfg(windows)]
+fn citrix_tap(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
+    citrix_key(vk, false);
+    citrix_key(vk, true);
+}
+
+#[cfg(windows)]
+fn citrix_key(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, up: bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+        KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
+    };
+
+    let scan = unsafe { MapVirtualKeyW(u32::from(vk.0), MAPVK_VK_TO_VSC) } as u16;
+    let mut flags = KEYBD_EVENT_FLAGS(0);
+    if citrix_extended(vk.0) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: INJECT_MARK,
+            },
+        },
+    };
+    unsafe {
+        SendInput(
+            std::slice::from_ref(&input),
+            std::mem::size_of::<INPUT>() as i32,
+        );
+    }
+}
+
+#[cfg(windows)]
+fn citrix_extended(vk: u16) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        VK_DELETE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_NEXT, VK_PRIOR,
+        VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RWIN, VK_UP,
+    };
+    [
+        VK_PRIOR,
+        VK_NEXT,
+        VK_END,
+        VK_HOME,
+        VK_LEFT,
+        VK_UP,
+        VK_RIGHT,
+        VK_DOWN,
+        VK_INSERT,
+        VK_DELETE,
+        VK_RCONTROL,
+        VK_RMENU,
+        VK_LWIN,
+        VK_RWIN,
+    ]
+    .iter()
+    .any(|key| key.0 == vk)
+}
+
+#[cfg(windows)]
+fn citrix_foreground() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return false;
+        }
+        if citrix_hwnd(hwnd) {
+            return true;
+        }
+        let root = GetAncestor(hwnd, GA_ROOT);
+        !root.0.is_null() && root != hwnd && citrix_hwnd(root)
+    }
+}
+
+#[cfg(windows)]
+fn citrix_hwnd(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    window_process_name(hwnd).is_some_and(|name| is_citrix_process(&name))
+        || window_class_name(hwnd).is_some_and(|class| is_citrix_class(&class))
+}
+
+#[cfg(windows)]
+fn window_process_name(hwnd: windows::Win32::Foundation::HWND) -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::core::PWSTR;
+
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return None;
+        };
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        let found = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        );
+        let _ = CloseHandle(process);
+        if found.is_err() {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buffer[..size as usize]);
+        path.rsplit(['\\', '/'])
+            .next()
+            .map(str::to_string)
+            .filter(|name| !name.is_empty())
+    }
+}
+
+#[cfg(windows)]
+fn window_class_name(hwnd: windows::Win32::Foundation::HWND) -> Option<String> {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    let mut buffer = [0u16; 256];
+    let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
+    if length <= 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+#[cfg(windows)]
+fn is_citrix_process(name: &str) -> bool {
+    let file = name.rsplit(['\\', '/']).next().unwrap_or(name);
+    matches!(
+        file.to_ascii_lowercase().as_str(),
+        "wfica32.exe"
+            | "wfica64.exe"
+            | "cdviewer.exe"
+            | "wfcrun32.exe"
+            | "concentr.exe"
+            | "receiver.exe"
+            | "selfservice.exe"
+            | "selfserviceplugin.exe"
+            | "ctxwebbrowser.exe"
+            | "hdxbrowser.exe"
+            | "hdxbrowsercef.exe"
+            | "citrixworkspace.exe"
+    )
+}
+
+#[cfg(windows)]
+fn is_citrix_class(class: &str) -> bool {
+    let class = class.to_ascii_lowercase();
+    [
+        "citrix",
+        "ctxica",
+        "wfica",
+        "ica seamless",
+        "transparent windows client",
+    ]
+    .iter()
+    .any(|needle| class.contains(needle))
+}
+
 #[cfg(windows)]
 fn inject(backspaces: usize, text: &str) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
         VIRTUAL_KEY, VK_BACK, VK_LEFT, VK_RETURN, VK_SPACE, VK_TAB,
     };
+
+    if citrix_foreground() {
+        inject_citrix(backspaces, text);
+        return;
+    }
 
     let mut inputs = Vec::new();
     for _ in 0..backspaces {
@@ -1510,6 +1809,23 @@ fn inject(backspaces: usize, text: &str) {
 #[cfg(all(test, windows))]
 mod tests {
     use super::{ascii_from_vk, boundary_char, clear_count};
+
+    #[test]
+    fn citrix_session_windows_are_recognized() {
+        use super::{is_citrix_class, is_citrix_process};
+        assert!(is_citrix_process("wfica32.exe"));
+        assert!(is_citrix_process("CDViewer.exe"));
+        assert!(is_citrix_process(
+            r"C:\Program Files (x86)\Citrix\ICA Client\wfica32.exe"
+        ));
+        assert!(!is_citrix_process("notepad.exe"));
+        assert!(!is_citrix_process("WINWORD.EXE"));
+        assert!(is_citrix_class("CitrixHDXFrame"));
+        assert!(is_citrix_class("CtxICADisp"));
+        assert!(is_citrix_class("Transparent Windows Client"));
+        assert!(!is_citrix_class("Notepad"));
+        assert!(!is_citrix_class(""));
+    }
 
     #[test]
     fn a_locked_trigger_is_cleared_before_the_window_opens() {
