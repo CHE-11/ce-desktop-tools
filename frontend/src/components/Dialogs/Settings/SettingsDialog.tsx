@@ -19,12 +19,14 @@ import { cn } from "../../../lib/cn";
 import { messageOf, pickedFolderPath } from "../../../lib/message";
 import { normalizeDensity, publishDensity, publishSidebarDensity, readDensity, readSidebarDensity } from "../../../lib/density";
 import { normalizeFontFamily, publishFontFamily, readFontFamily, type FontFamilyId } from "../../../lib/font-family";
+import { normalizeHiddenModules, publishHiddenModules, readHiddenModules, sameHiddenModules } from "../../../lib/hidden-modules";
 import { publishToolbarLabels, readToolbarLabels } from "../../../lib/toolbar-labels";
 import { clampZoom, publishSidebarZoom, publishZoom, readSidebarZoom, readZoom } from "../../../lib/zoom";
 import { Button } from "../../Button";
 import { Dialog } from "../Dialog";
 import { AppearanceSettingsTab } from "./AppearanceSettingsTab";
 import { clampVaultLockMinutes } from "../../../lib/vault-lock";
+import { ModulesSettingsTab } from "./ModulesSettingsTab";
 import { VaultSettingsTab } from "./VaultSettingsTab";
 
 type SettingsDialogProps = {
@@ -35,7 +37,7 @@ type SettingsDialogProps = {
   checkingUpdates: boolean;
 };
 
-type SettingsTab = "vault" | "appearance";
+type SettingsTab = "vault" | "appearance" | "modules";
 
 type SettingsSnapshot = {
   folder: string;
@@ -49,11 +51,13 @@ type SettingsSnapshot = {
   toolbarLabels: boolean;
   runAtStartup: boolean;
   vaultLockMinutes: number;
+  hiddenModules: string[];
 };
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "vault", label: "Vault Settings" },
   { id: "appearance", label: "Appearance" },
+  { id: "modules", label: "Modules" },
 ];
 
 function sameSettings(left: SettingsSnapshot, right: SettingsSnapshot) {
@@ -68,7 +72,8 @@ function sameSettings(left: SettingsSnapshot, right: SettingsSnapshot) {
     left.colorMode === right.colorMode &&
     left.toolbarLabels === right.toolbarLabels &&
     left.runAtStartup === right.runAtStartup &&
-    left.vaultLockMinutes === right.vaultLockMinutes
+    left.vaultLockMinutes === right.vaultLockMinutes &&
+    sameHiddenModules(left.hiddenModules, right.hiddenModules)
   );
 }
 
@@ -89,6 +94,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
   const [toolbarLabels, setToolbarLabels] = useState(readToolbarLabels);
   const [runAtStartup, setRunAtStartup] = useState(false);
   const [vaultLockMinutes, setVaultLockMinutes] = useState(clampVaultLockMinutes(12 * 60));
+  const [hiddenModules, setHiddenModules] = useState(readHiddenModules);
   const [vaultLocked, setVaultLocked] = useState(true);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +108,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
     sidebarZoom: readSidebarZoom(),
     sidebarDensity: readSidebarDensity(),
     toolbarLabels: readToolbarLabels(),
+    hiddenModules: readHiddenModules(),
   });
 
   useEffect(() => {
@@ -123,6 +130,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       sidebarZoom: readSidebarZoom(),
       sidebarDensity: readSidebarDensity(),
       toolbarLabels: readToolbarLabels(),
+      hiddenModules: readHiddenModules(),
     };
     void (async () => {
       try {
@@ -147,6 +155,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               toolbarLabels: settings.toolbarLabels,
               runAtStartup: settings.runAtStartup,
               vaultLockMinutes: clampVaultLockMinutes(settings.vaultLockMinutes),
+              hiddenModules: normalizeHiddenModules(settings.hiddenModules),
             }
           : {
               folder: settings.settingsFolder,
@@ -160,6 +169,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               toolbarLabels: readToolbarLabels(),
               runAtStartup: settings.runAtStartup,
               vaultLockMinutes: clampVaultLockMinutes(settings.vaultLockMinutes),
+              hiddenModules: readHiddenModules(),
             };
         setFolder(snapshot.folder);
         setWarning(settings.warning);
@@ -175,6 +185,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
         setSidebarDensity(snapshot.sidebarDensity);
         setToolbarLabels(snapshot.toolbarLabels);
         setVaultLockMinutes(snapshot.vaultLockMinutes);
+        setHiddenModules(snapshot.hiddenModules);
         setLoaded(snapshot);
         if (settings.shared) {
           publishAppearance(snapshot.theme, snapshot.colorMode);
@@ -184,6 +195,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
           publishSidebarZoom(snapshot.sidebarZoom);
           publishSidebarDensity(snapshot.sidebarDensity);
           publishToolbarLabels(snapshot.toolbarLabels);
+          publishHiddenModules(snapshot.hiddenModules);
         }
       } catch (caught) {
         if (!cancelled) {
@@ -247,6 +259,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
     publishSidebarZoom(opened.current.sidebarZoom);
     publishSidebarDensity(opened.current.sidebarDensity);
     publishToolbarLabels(opened.current.toolbarLabels);
+    publishHiddenModules(opened.current.hiddenModules);
     applyAppearance(opened.current.theme, opened.current.colorMode);
   };
 
@@ -299,6 +312,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
         toolbarLabels,
         runAtStartup,
         vaultLockMinutes,
+        hiddenModules,
       });
       publishAppearance(saved.theme, saved.colorMode);
       publishZoom(saved.fontZoom);
@@ -307,6 +321,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       publishSidebarZoom(saved.sidebarZoom);
       publishSidebarDensity(saved.sidebarDensity);
       publishToolbarLabels(saved.toolbarLabels);
+      publishHiddenModules(saved.hiddenModules);
       onSaved(saved);
       onClose();
     } catch (caught) {
@@ -331,6 +346,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
       toolbarLabels,
       runAtStartup,
       vaultLockMinutes,
+      hiddenModules,
     });
 
   const tabs = (
@@ -416,7 +432,8 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               checkingUpdates={checkingUpdates}
               onSubmit={() => void save()}
             />
-          ) : (
+          ) : null}
+          {tab === "appearance" ? (
             <AppearanceSettingsTab
               busy={busy}
               folder={folder}
@@ -444,7 +461,15 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               onToolbarLabelsChange={(next) => setToolbarLabels(publishToolbarLabels(next))}
               onSubmit={() => void save()}
             />
-          )}
+          ) : null}
+          {tab === "modules" ? (
+            <ModulesSettingsTab
+              busy={busy}
+              hiddenModules={hiddenModules}
+              onHiddenModulesChange={(next) => setHiddenModules(publishHiddenModules(next))}
+              onSubmit={() => void save()}
+            />
+          ) : null}
 
           {error ? (
             <p id="settings-error" className="mt-3 text-sm text-red-400">

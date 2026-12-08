@@ -148,6 +148,8 @@ pub struct AppSettings {
     pub toolbar_labels: bool,
     pub run_at_startup: bool,
     pub vault_lock_minutes: u32,
+    /// Module ids hidden from the sidebar. An empty list shows every module.
+    pub hidden_modules: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -194,6 +196,10 @@ struct PortableFile {
     /// Minutes an unlock lasts. Missing or out-of-range values become [`DEFAULT_VAULT_LOCK_MINUTES`].
     #[serde(default)]
     vault_lock_minutes: u32,
+    /// Module ids hidden from the sidebar. Missing, blank, and non-string entries are ignored.
+    /// Unknown ids are kept so a later build can still honor them.
+    #[serde(default, deserialize_with = "deserialize_hidden_modules")]
+    hidden_modules: Vec<String>,
     #[serde(default)]
     pantherbar: crate::pantherbar::PantherbarFile,
     #[serde(default)]
@@ -317,6 +323,7 @@ impl Default for PortableFile {
             toolbar_labels: false,
             run_at_startup: false,
             vault_lock_minutes: DEFAULT_VAULT_LOCK_MINUTES,
+            hidden_modules: Vec::new(),
             pantherbar: crate::pantherbar::PantherbarFile::default(),
             launcher: crate::launcher::LauncherFile::default(),
             terminal: TerminalSettings::default(),
@@ -382,6 +389,7 @@ pub fn save_app_settings(
     toolbar_labels: bool,
     run_at_startup: bool,
     vault_lock_minutes: u32,
+    hidden_modules: Vec<String>,
 ) -> Result<AppSettings, String> {
     with_settings_lock(|| {
         let loaded = load_locked(app)?;
@@ -406,6 +414,7 @@ pub fn save_app_settings(
         let theme = normalize_theme(&theme);
         let color_mode = normalize_color_mode(&color_mode);
         let vault_lock_minutes = normalize_vault_lock_minutes(vault_lock_minutes);
+        let hidden_modules = normalize_hidden_modules(hidden_modules);
         let destination_exists = !next_folder.is_empty() && settings_path(&next_folder).is_file();
         let plan = folder_plan(&loaded.folder, &next_folder, destination_exists);
 
@@ -422,6 +431,7 @@ pub fn save_app_settings(
                 file.toolbar_labels = toolbar_labels;
                 file.run_at_startup = run_at_startup;
                 file.vault_lock_minutes = vault_lock_minutes;
+                file.hidden_modules = hidden_modules;
                 write_local(app, &file)?;
                 view_of(&Loaded {
                     folder: String::new(),
@@ -453,6 +463,7 @@ pub fn save_app_settings(
                 file.toolbar_labels = toolbar_labels;
                 file.run_at_startup = run_at_startup;
                 file.vault_lock_minutes = vault_lock_minutes;
+                file.hidden_modules = hidden_modules;
                 file.normalize_in_place();
                 let path = settings_path(&next_folder);
                 write_portable_file(&path, &file)?;
@@ -621,6 +632,7 @@ fn view_of(loaded: &Loaded) -> AppSettings {
         toolbar_labels: file.toolbar_labels,
         run_at_startup: file.run_at_startup,
         vault_lock_minutes: file.vault_lock_minutes,
+        hidden_modules: file.hidden_modules.clone(),
     }
 }
 
@@ -645,6 +657,7 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
         vault_lock_minutes: normalize_vault_lock_minutes(
             json_u32(settings.get("vaultLockMinutes")).unwrap_or(DEFAULT_VAULT_LOCK_MINUTES),
         ),
+        hidden_modules: json_string_list(settings.get("hiddenModules")),
         pantherbar: settings
             .get("pantherbar")
             .and_then(|value| serde_json::from_value(value).ok())
@@ -723,6 +736,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("toolbarLabels", json!(file.toolbar_labels));
     store.set("runAtStartup", json!(file.run_at_startup));
     store.set("vaultLockMinutes", json!(file.vault_lock_minutes));
+    store.set("hiddenModules", json!(file.hidden_modules));
     store.set("pantherbar", json!(file.pantherbar));
     store.set("launcher", json!(file.launcher));
     store.set("terminal", json!(file.terminal));
@@ -876,6 +890,38 @@ fn json_bool(value: Option<JsonValue>) -> Option<bool> {
     value?.as_bool()
 }
 
+fn json_string_list(value: Option<JsonValue>) -> Vec<String> {
+    let Some(items) = value.as_ref().and_then(JsonValue::as_array) else {
+        return Vec::new();
+    };
+    normalize_hidden_modules(
+        items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string)),
+    )
+}
+
+fn normalize_hidden_modules(ids: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut next = Vec::new();
+    for id in ids {
+        let trimmed = id.trim();
+        if trimmed.is_empty() || !seen.insert(trimmed.to_string()) {
+            continue;
+        }
+        next.push(trimmed.to_string());
+    }
+    next
+}
+
+fn deserialize_hidden_modules<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = JsonValue::deserialize(deserializer)?;
+    Ok(json_string_list(Some(value)))
+}
+
 impl PortableFile {
     fn normalize(mut self) -> Self {
         self.normalize_in_place();
@@ -891,6 +937,7 @@ impl PortableFile {
         self.theme = normalize_theme(&self.theme);
         self.color_mode = normalize_color_mode(&self.color_mode);
         self.vault_lock_minutes = normalize_vault_lock_minutes(self.vault_lock_minutes);
+        self.hidden_modules = normalize_hidden_modules(self.hidden_modules.clone());
         self.pantherbar.normalize();
         self.launcher.normalize();
         self.terminal.normalize();
@@ -1433,6 +1480,7 @@ mod tests {
         assert!(!loaded.toolbar_labels);
         assert!(!loaded.run_at_startup);
         assert_eq!(loaded.vault_lock_minutes, DEFAULT_VAULT_LOCK_MINUTES);
+        assert!(loaded.hidden_modules.is_empty());
         assert!(!loaded.pantherbar.enabled);
         assert!(loaded.pantherbar.installed.is_none());
         assert!(loaded.pantherbar.custom.is_empty());
@@ -1486,6 +1534,12 @@ mod tests {
         next.toolbar_labels = true;
         next.run_at_startup = true;
         next.vault_lock_minutes = 45;
+        next.hidden_modules = vec![
+            " clipboard ".into(),
+            "clipboard".into(),
+            String::new(),
+            "rename".into(),
+        ];
         next.storage.exclude = "node_modules/\r\n*.iso".into();
         next.deep_search.ignore = "node_modules/\r\n*.log".into();
         next.deep_search.show_ignore = true;
@@ -1507,7 +1561,12 @@ mod tests {
         assert!(saved.toolbar_labels);
         assert!(saved.run_at_startup);
         assert_eq!(saved.vault_lock_minutes, 45);
+        assert_eq!(
+            saved.hidden_modules,
+            vec!["clipboard".to_string(), "rename".to_string()]
+        );
         let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("hiddenModules"));
         assert!(!raw.contains("vaultPath"));
         assert!(!raw.contains("rootPaths"));
         assert!(!raw.contains("commitVerbosity"));
@@ -1577,6 +1636,25 @@ mod tests {
         assert_eq!(normalized.vault_lock_minutes, DEFAULT_VAULT_LOCK_MINUTES);
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn hidden_modules_keep_ids_and_ignore_bad_values() {
+        let missing: PortableFile = serde_json::from_str("{}").unwrap();
+        assert!(missing.hidden_modules.is_empty());
+
+        let bad: PortableFile = serde_json::from_str(r#"{"hiddenModules":"clipboard"}"#).unwrap();
+        assert!(bad.normalize().hidden_modules.is_empty());
+
+        let mixed = serde_json::from_str::<PortableFile>(
+            r#"{"hiddenModules":[" clipboard ","","clipboard",4,"rename"]}"#,
+        )
+        .unwrap()
+        .normalize();
+        assert_eq!(
+            mixed.hidden_modules,
+            vec!["clipboard".to_string(), "rename".to_string()]
+        );
     }
 
     #[test]

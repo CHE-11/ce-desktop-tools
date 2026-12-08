@@ -27,6 +27,7 @@ export function saveAppSettings(input: {
   toolbarLabels: boolean;
   runAtStartup: boolean;
   vaultLockMinutes: number;
+  hiddenModules: string[];
 }) {
   return invoke<AppSettings>("save_app_settings", input);
 }

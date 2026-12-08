@@ -14,6 +14,8 @@ export type AppSettings = {
   runAtStartup: boolean;
   /** Minutes an unlock lasts before the vault locks itself. */
   vaultLockMinutes: number;
+  /** Module ids hidden from the sidebar. An empty list shows every module. */
+  hiddenModules: string[];
 };
 
 /** File extension that picks which shell can run the script. */

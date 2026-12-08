@@ -1,6 +1,7 @@
 import { Lock, Unlock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "../lib/cn";
+import { useHiddenModules } from "../lib/hidden-modules";
 import { TOOL_ICONS } from "../lib/tool-icons";
 import { TOOLS, type ToolId } from "../lib/tools";
 import { CheckMegaRunning } from "./Actions/CheckMegaRunning";
@@ -19,8 +20,8 @@ function childrenOf(parent: ToolId) {
   return MENU_CHILDREN[parent as keyof typeof MENU_CHILDREN] ?? [];
 }
 
-function groupOpen(parent: ToolId, current: ToolId) {
-  const children = childrenOf(parent);
+function groupOpen(parent: ToolId, current: ToolId, hidden: ReadonlySet<string>) {
+  const children = childrenOf(parent).filter((id) => !hidden.has(id));
   return children.length > 0 && (current === parent || (children as readonly ToolId[]).includes(current));
 }
 
@@ -48,6 +49,7 @@ type MenuEntryProps = {
   tool: ToolId;
   locked: boolean;
   lockMinutes: number | null;
+  hidden: ReadonlySet<string>;
   onSelect: (id: ToolId) => void;
 };
 
@@ -97,11 +99,13 @@ function writeSidebarWidth(width: number) {
   }
 }
 
-function MenuEntry({ entry, tool, locked, lockMinutes, onSelect }: MenuEntryProps) {
+function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuEntryProps) {
   const selected = tool === entry.id;
   const Icon = TOOL_ICONS[entry.id];
-  const open = groupOpen(entry.id, tool);
-  const children = open ? TOOLS.filter((child) => (childrenOf(entry.id) as readonly ToolId[]).includes(child.id)) : [];
+  const open = groupOpen(entry.id, tool, hidden);
+  const children = open
+    ? TOOLS.filter((child) => (childrenOf(entry.id) as readonly ToolId[]).includes(child.id) && !hidden.has(child.id))
+    : [];
 
   return (
     <div id={`app-menu-${entry.id}-group`} className="flex flex-col gap-0.5">
@@ -194,6 +198,10 @@ function MenuEntry({ entry, tool, locked, lockMinutes, onSelect }: MenuEntryProp
 
 export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarProps) {
   const lockMinutes = useLockMinutes(locked, lockSeconds);
+  const hiddenModules = useHiddenModules();
+  const hidden = new Set(hiddenModules);
+  const showExpansion = !hidden.has(EXPANSION_TOOL.id);
+  const otherTools = OTHER_TOOLS.filter((entry) => !hidden.has(entry.id));
   const [width, setWidth] = useState(readSidebarWidth);
   const widthRef = useRef(width);
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
@@ -270,21 +278,27 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
     <div id="app-sidebar-shell" style={{ width }} className="relative z-10 flex shrink-0">
       <aside id="app-sidebar" className="flex min-h-0 min-w-0 flex-1 flex-col justify-between border-r border-zinc-800 bg-zinc-900">
         <nav id="app-menu" aria-label="Pages" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2 pt-2">
-          <MenuEntry
-            entry={EXPANSION_TOOL}
-            tool={tool}
-            locked={locked}
-            lockMinutes={lockMinutes}
-            onSelect={onSelect}
-          />
-          <div id="app-menu-divider" role="separator" className="my-1.5 border-t border-zinc-800" />
-          {OTHER_TOOLS.map((entry) => (
+          {showExpansion ? (
+            <MenuEntry
+              entry={EXPANSION_TOOL}
+              tool={tool}
+              locked={locked}
+              lockMinutes={lockMinutes}
+              hidden={hidden}
+              onSelect={onSelect}
+            />
+          ) : null}
+          {showExpansion && otherTools.length > 0 ? (
+            <div id="app-menu-divider" role="separator" className="my-1.5 border-t border-zinc-800" />
+          ) : null}
+          {otherTools.map((entry) => (
             <MenuEntry
               key={entry.id}
               entry={entry}
               tool={tool}
               locked={locked}
               lockMinutes={lockMinutes}
+              hidden={hidden}
               onSelect={onSelect}
             />
           ))}

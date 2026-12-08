@@ -43,6 +43,7 @@ import { useDevFeedback } from "./lib/dev-feedback";
 import { expansionState, lockVault, saveExpansions, setExpansionEnabled, unlockVault, createVaultPin } from "./lib/expansion-client";
 import { messageOf } from "./lib/message";
 import { isToolId, type ToolId } from "./lib/tools";
+import { publishHiddenModules } from "./lib/hidden-modules";
 import { publishToolbarLabels, readToolbarLabels } from "./lib/toolbar-labels";
 import { useAppUpdate } from "./lib/use-app-update";
 import { alwaysOnTop, setAlwaysOnTop } from "./lib/window-client";
@@ -116,6 +117,7 @@ export function HomePage() {
     publishSidebarZoom(next.sidebarZoom);
     publishSidebarDensity(next.sidebarDensity);
     publishToolbarLabels(next.toolbarLabels);
+    publishHiddenModules(next.hiddenModules);
     setLabels(next.toolbarLabels);
   }, []);
 

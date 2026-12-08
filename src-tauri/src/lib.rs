@@ -81,6 +81,7 @@ fn save_app_settings(
     toolbar_labels: bool,
     run_at_startup: bool,
     vault_lock_minutes: u32,
+    hidden_modules: Vec<String>,
 ) -> Result<app_settings::AppSettings, String> {
     let minutes = app_settings::normalize_vault_lock_minutes(vault_lock_minutes);
     let current = app_settings::app_settings(&app)?;
@@ -100,6 +101,7 @@ fn save_app_settings(
         toolbar_labels,
         run_at_startup,
         minutes,
+        hidden_modules,
     )?;
     if let Some(expansion) = app.try_state::<Expansion>() {
         expansion.load_from_settings();
