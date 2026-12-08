@@ -4,8 +4,8 @@
 use tauri::{AppHandle, State};
 
 use super::{
-    ExportRequest, SessionEntry, SessionPatch, SessionView, StartRequest, Steps, StepsFile, StepsState,
-    StepsStatus,
+    ExportRequest, SessionEntry, SessionPatch, SessionView, StartRequest, Steps, StepsFile,
+    StepsState, StepsStatus,
 };
 
 async fn blocking<T: Send + 'static>(
@@ -99,7 +99,11 @@ pub async fn steps_rename(id: String, title: String) -> Result<SessionView, Stri
 }
 
 #[tauri::command]
-pub async fn steps_insert_comment(id: String, index: usize, text: String) -> Result<SessionView, String> {
+pub async fn steps_insert_comment(
+    id: String,
+    index: usize,
+    text: String,
+) -> Result<SessionView, String> {
     blocking(move || super::library_insert_comment(&id, index, &text)).await
 }
 

@@ -15,6 +15,7 @@ mod excel;
 mod expansion;
 mod explorer_restart;
 mod file_associations;
+mod file_tools;
 mod firewall;
 mod folder_rules;
 mod hotkeys;
@@ -27,8 +28,8 @@ mod overlay;
 mod pantherbar;
 mod paste_plain;
 mod path_discovery;
-mod present;
 mod permissions;
+mod present;
 mod processes;
 mod record;
 mod recycle_bin;
@@ -384,6 +385,21 @@ fn open_url(url: String) -> Result<(), String> {
         let _ = url;
         Err("Opening a link only works on Windows.".into())
     }
+}
+
+#[tauri::command]
+async fn file_tools_expand(paths: Vec<String>) -> Result<Vec<file_tools::FileToolsEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || file_tools::expand(paths))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn file_tools_read(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || file_tools::read(path))
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -1285,7 +1301,9 @@ async fn env_editor_discover_paths() -> Result<path_discovery::PathDiscovery, St
 }
 
 #[tauri::command]
-async fn env_editor_save(write: env_editor::EnvVarWrite) -> Result<env_editor::EnvSnapshot, String> {
+async fn env_editor_save(
+    write: env_editor::EnvVarWrite,
+) -> Result<env_editor::EnvSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || env_editor::save_var(write))
         .await
         .map_err(|error| error.to_string())?
@@ -1495,6 +1513,7 @@ pub fn run() {
             }
             window_pin::install(app.handle());
             if let Some(window) = app.get_webview_window("main") {
+                file_tools::install(&window);
                 if !startup::started_in_background() {
                     let _ = window.show();
                 }
@@ -1511,6 +1530,8 @@ pub fn run() {
             set_always_on_top,
             app_release,
             app_executable,
+            file_tools_expand,
+            file_tools_read,
             reveal_path,
             open_url,
             megaclip_state,

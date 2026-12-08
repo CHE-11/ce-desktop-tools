@@ -210,7 +210,10 @@ fn is_developer_mode_enabled() -> bool {
             KEY_READ | KEY_WOW64_64KEY,
         )
         .ok()
-        .and_then(|key| key.get_value::<u32, _>("AllowDevelopmentWithoutDevLicense").ok())
+        .and_then(|key| {
+            key.get_value::<u32, _>("AllowDevelopmentWithoutDevLicense")
+                .ok()
+        })
         .is_some_and(|val| val == 1)
 }
 
@@ -252,13 +255,12 @@ mod imp {
 
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, CreateFileW, CreateHardLinkW, CreateSymbolicLinkW,
-        DeleteFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FindClose,
-        FindFirstFileW, GetFileInformationByHandle, OPEN_EXISTING, RemoveDirectoryW,
-        SYMBOLIC_LINK_FLAGS, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE,
-        SYMBOLIC_LINK_FLAG_DIRECTORY, WIN32_FIND_DATAW,
+        BY_HANDLE_FILE_INFORMATION, CreateFileW, CreateHardLinkW, CreateSymbolicLinkW, DeleteFileW,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FindClose, FindFirstFileW, GetFileInformationByHandle,
+        OPEN_EXISTING, RemoveDirectoryW, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE,
+        SYMBOLIC_LINK_FLAG_DIRECTORY, SYMBOLIC_LINK_FLAGS, WIN32_FIND_DATAW,
     };
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -324,10 +326,7 @@ mod imp {
                 link_parent.display()
             ));
         }
-        if link_path
-            .file_name()
-            .is_none_or(|name| name.is_empty())
-        {
+        if link_path.file_name().is_none_or(|name| name.is_empty()) {
             return Err("Enter a file or folder name for the link.".into());
         }
 
@@ -454,7 +453,9 @@ mod imp {
     fn create_junction(link: &Path, target: &Path) -> Result<(), String> {
         let mut clean_target = strip_verbatims(target);
         if clean_target.starts_with("\\\\") {
-            return Err("Directory junctions only support local drive paths, not network UNC paths.".into());
+            return Err(
+                "Directory junctions only support local drive paths, not network UNC paths.".into(),
+            );
         }
         if clean_target.len() > 3 && clean_target.ends_with('\\') {
             clean_target.pop();
@@ -654,11 +655,7 @@ mod imp {
         unsafe {
             let _ = CloseHandle(handle);
         }
-        if ok {
-            info.nNumberOfLinks.max(1)
-        } else {
-            1
-        }
+        if ok { info.nNumberOfLinks.max(1) } else { 1 }
     }
 
     pub fn scan_folder(folder: &str, max_depth: u32) -> Result<Vec<ScannedLink>, String> {
@@ -737,8 +734,7 @@ mod imp {
         if !info.exists {
             return Err("That path does not exist.".into());
         }
-        let is_safe_link = info.is_reparse_point
-            || (!info.is_dir && info.hard_link_count > 1);
+        let is_safe_link = info.is_reparse_point || (!info.is_dir && info.hard_link_count > 1);
         if !is_safe_link {
             return Err(
                 "Refusing to delete a normal file or folder. Only symbolic links, junctions, and hard links can be deleted here."
@@ -779,7 +775,10 @@ mod tests {
     #[test]
     fn computes_relative_paths_on_same_drive_only() {
         assert_eq!(
-            compute_relative_path(Path::new(r"C:\Projects\App"), Path::new(r"C:\Projects\Shared\lib")),
+            compute_relative_path(
+                Path::new(r"C:\Projects\App"),
+                Path::new(r"C:\Projects\Shared\lib")
+            ),
             Some(PathBuf::from(r"..\Shared\lib"))
         );
         assert_eq!(
@@ -803,9 +802,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn creates_inspects_scans_and_safely_deletes_junction_and_hard_link() {
-        use super::{
-            CreateLinkRequest, create_link, delete_link, inspect_path, scan_folder,
-        };
+        use super::{CreateLinkRequest, create_link, delete_link, inspect_path, scan_folder};
 
         let root = std::env::temp_dir().join(format!(
             "ce-desktop-tools-symlink-test-{}",

@@ -331,7 +331,11 @@ fn clean_annotations(items: Vec<Annotation>) -> Vec<Annotation> {
     items
         .into_iter()
         .filter(|item| ANNOTATIONS.contains(&item.kind.as_str()))
-        .filter(|item| [item.x1, item.y1, item.x2, item.y2].iter().all(|v| v.is_finite()))
+        .filter(|item| {
+            [item.x1, item.y1, item.x2, item.y2]
+                .iter()
+                .all(|v| v.is_finite())
+        })
         .take(100)
         .enumerate()
         .map(|(index, mut item)| {
@@ -476,7 +480,12 @@ pub fn update(patch: SessionPatch) -> Result<SessionView, String> {
         }
         for removed in old {
             for file in [&removed.image, &removed.thumb] {
-                if !file.is_empty() && safe_file(file) && !kept.iter().any(|step| &step.image == file || &step.thumb == file) {
+                if !file.is_empty()
+                    && safe_file(file)
+                    && !kept
+                        .iter()
+                        .any(|step| &step.image == file || &step.thumb == file)
+                {
                     let _ = fs::remove_file(dir.join(file));
                 }
             }
@@ -502,7 +511,11 @@ pub fn insert_comment(id: &str, index: usize, text: &str) -> Result<SessionView,
         .map(|step| step.at)
         .unwrap_or(session.duration_ms);
     let mut number = session.steps.len() + 1;
-    while session.steps.iter().any(|step| step.id == format!("c{number}")) {
+    while session
+        .steps
+        .iter()
+        .any(|step| step.id == format!("c{number}"))
+    {
         number += 1;
     }
     let mut step = Step {
@@ -531,7 +544,8 @@ pub fn delete(id: &str) -> Result<(), String> {
         let _ = write_json(&path, &catalog);
     }
     if dir.is_dir() && dir.join(SESSION_FILE).is_file() {
-        fs::remove_dir_all(&dir).map_err(|error| format!("Couldn't delete the session. {error}"))?;
+        fs::remove_dir_all(&dir)
+            .map_err(|error| format!("Couldn't delete the session. {error}"))?;
     }
     Ok(())
 }
@@ -557,7 +571,8 @@ pub fn mime_of(file: &str) -> &'static str {
 
 pub fn image_data_url(id: &str, file: &str) -> Result<String, String> {
     let path = image_path(id, file)?;
-    let bytes = fs::read(&path).map_err(|error| format!("Couldn't read the screenshot. {error}"))?;
+    let bytes =
+        fs::read(&path).map_err(|error| format!("Couldn't read the screenshot. {error}"))?;
     Ok(format!(
         "data:{};base64,{}",
         mime_of(file),

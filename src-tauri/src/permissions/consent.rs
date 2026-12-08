@@ -283,7 +283,9 @@ mod registry {
             }
             None => match root().open_subkey_with_flags(&path, KEY_WRITE) {
                 Ok(entry) => match entry.delete_value("Value") {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(failed(error)),
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        Err(failed(error))
+                    }
                     _ => Ok(()),
                 },
                 Err(_) => Ok(()),
@@ -399,7 +401,10 @@ mod tests {
 
     #[test]
     fn shortens_a_package_family() {
-        assert_eq!(package_label("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "WindowsCamera");
+        assert_eq!(
+            package_label("Microsoft.WindowsCamera_8wekyb3d8bbwe"),
+            "WindowsCamera"
+        );
         assert_eq!(package_label("Zoom"), "Zoom");
     }
 
@@ -441,7 +446,10 @@ mod tests {
                 .iter()
                 .any(|capability| capability.id == "microphone" || capability.id == "location"),
             "expected microphone or location, got {:?}",
-            capabilities.iter().map(|capability| &capability.id).collect::<Vec<_>>()
+            capabilities
+                .iter()
+                .map(|capability| &capability.id)
+                .collect::<Vec<_>>()
         );
         for capability in &capabilities {
             assert!(capability.apps.iter().all(|app| !app.key.is_empty()));

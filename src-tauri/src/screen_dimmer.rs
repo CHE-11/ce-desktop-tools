@@ -279,7 +279,9 @@ fn build_state(settings: ScreenDimmerFile) -> ScreenDimmerState {
             let brightness = if settings.link_monitors {
                 settings.master_brightness
             } else {
-                saved.map(|m| m.brightness).unwrap_or(settings.master_brightness)
+                saved
+                    .map(|m| m.brightness)
+                    .unwrap_or(settings.master_brightness)
             };
             let temperature = if settings.link_monitors {
                 settings.master_temperature
@@ -345,7 +347,11 @@ fn enumerate_displays() -> Vec<DisplayBounds> {
         let primary = (info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY) != 0;
 
         let mut friendly_name = String::new();
-        let wide: Vec<u16> = info.szDevice[..end].iter().copied().chain(Some(0)).collect();
+        let wide: Vec<u16> = info.szDevice[..end]
+            .iter()
+            .copied()
+            .chain(Some(0))
+            .collect();
         let mut dev = DISPLAY_DEVICEW {
             cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
             ..Default::default()
@@ -408,8 +414,7 @@ mod worker {
 
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect,
-        PAINTSTRUCT,
+        BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect, PAINTSTRUCT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -596,12 +601,8 @@ mod worker {
                         colors.borrow_mut().insert(entry.hwnd.0 as isize, rgb);
                     });
                     unsafe {
-                        let _ = SetLayeredWindowAttributes(
-                            entry.hwnd,
-                            COLORREF(0),
-                            alpha,
-                            LWA_ALPHA,
-                        );
+                        let _ =
+                            SetLayeredWindowAttributes(entry.hwnd, COLORREF(0), alpha, LWA_ALPHA);
                         let affinity = if current.exclude_from_capture {
                             WDA_EXCLUDEFROMCAPTURE
                         } else {

@@ -68,17 +68,20 @@ pub fn export(request: ExportRequest) -> Result<String, String> {
         session.title.clone()
     };
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("Couldn't export the steps. {error}"))?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Couldn't export the steps. {error}"))?;
     }
     match request.format.as_str() {
         "text" => {
             let text = describe::text_report(&session, &summary, request.notes);
-            fs::write(&path, text).map_err(|error| format!("Couldn't export the steps. {error}"))?;
+            fs::write(&path, text)
+                .map_err(|error| format!("Couldn't export the steps. {error}"))?;
         }
         "html" => {
             let images = render_all(&session, &request)?;
             let html = html(&session, &summary, &title, &images, &request, Links::Inline);
-            fs::write(&path, html).map_err(|error| format!("Couldn't export the steps. {error}"))?;
+            fs::write(&path, html)
+                .map_err(|error| format!("Couldn't export the steps. {error}"))?;
         }
         "markdown" => {
             let images = render_all(&session, &request)?;
@@ -88,25 +91,37 @@ pub fn export(request: ExportRequest) -> Result<String, String> {
                 .unwrap_or_else(|| "steps".into());
             let folder_name = format!("{stem}_images");
             let folder = path.with_file_name(&folder_name);
-            fs::create_dir_all(&folder).map_err(|error| format!("Couldn't export the steps. {error}"))?;
+            fs::create_dir_all(&folder)
+                .map_err(|error| format!("Couldn't export the steps. {error}"))?;
             for image in images.iter().flatten() {
                 fs::write(folder.join(&image.name), &image.bytes)
                     .map_err(|error| format!("Couldn't export the steps. {error}"))?;
             }
             let markdown = markdown(&session, &summary, &title, &images, &request, &folder_name);
-            fs::write(&path, markdown).map_err(|error| format!("Couldn't export the steps. {error}"))?;
+            fs::write(&path, markdown)
+                .map_err(|error| format!("Couldn't export the steps. {error}"))?;
         }
         _ => {
             let images = render_all(&session, &request)?;
             let mut zip = Zip::default();
-            zip.add("index.html", html(&session, &summary, &title, &images, &request, Links::Folder).as_bytes());
-            zip.add("steps.md", markdown(&session, &summary, &title, &images, &request, "images").as_bytes());
-            zip.add("steps.txt", describe::text_report(&session, &summary, request.notes).as_bytes());
+            zip.add(
+                "index.html",
+                html(&session, &summary, &title, &images, &request, Links::Folder).as_bytes(),
+            );
+            zip.add(
+                "steps.md",
+                markdown(&session, &summary, &title, &images, &request, "images").as_bytes(),
+            );
+            zip.add(
+                "steps.txt",
+                describe::text_report(&session, &summary, request.notes).as_bytes(),
+            );
             for image in images.iter().flatten() {
                 zip.add(&format!("images/{}", image.name), &image.bytes);
             }
             let bytes = zip.finish();
-            fs::write(&path, bytes).map_err(|error| format!("Couldn't export the steps. {error}"))?;
+            fs::write(&path, bytes)
+                .map_err(|error| format!("Couldn't export the steps. {error}"))?;
         }
     }
     Ok(path.to_string_lossy().into_owned())
@@ -119,12 +134,28 @@ fn render_all(session: &Session, request: &ExportRequest) -> Result<Vec<Option<I
         .steps
         .iter()
         .enumerate()
-        .map(|(index, step)| render(&dir, step, index + 1, color, request.highlight, &session.image_format))
+        .map(|(index, step)| {
+            render(
+                &dir,
+                step,
+                index + 1,
+                color,
+                request.highlight,
+                &session.image_format,
+            )
+        })
         .collect())
 }
 
 /// The step's screenshot with its redactions, highlight, and annotations drawn in.
-fn render(dir: &Path, step: &Step, number: usize, color: [u8; 3], highlight: bool, format: &str) -> Option<Image> {
+fn render(
+    dir: &Path,
+    step: &Step,
+    number: usize,
+    color: [u8; 3],
+    highlight: bool,
+    format: &str,
+) -> Option<Image> {
     if step.image.is_empty() || !library::safe_file(&step.image) {
         return None;
     }
@@ -138,7 +169,12 @@ fn render(dir: &Path, step: &Step, number: usize, color: [u8; 3], highlight: boo
     for note in step.annotations.iter().filter(|note| note.kind == "blur") {
         let (left, right) = (note.x1.min(note.x2) * w, note.x1.max(note.x2) * w);
         let (top, bottom) = (note.y1.min(note.y2) * h, note.y1.max(note.y2) * h);
-        canvas.pixelate(left as i32, top as i32, right.ceil() as i32, bottom.ceil() as i32);
+        canvas.pixelate(
+            left as i32,
+            top as i32,
+            right.ceil() as i32,
+            bottom.ceil() as i32,
+        );
     }
     if highlight {
         if let Some(target) = step.target.as_ref() {
@@ -154,7 +190,14 @@ fn render(dir: &Path, step: &Step, number: usize, color: [u8; 3], highlight: boo
             );
         }
         if let (Some(from), Some(to)) = (step.click.as_ref(), step.drag_to.as_ref()) {
-            canvas.arrow(from.x * w, from.y * h, to.x * w, to.y * h, 4.0 * scale, color);
+            canvas.arrow(
+                from.x * w,
+                from.y * h,
+                to.x * w,
+                to.y * h,
+                4.0 * scale,
+                color,
+            );
         }
         if let Some(click) = step.click.as_ref() {
             let (cx, cy) = (click.x * w, click.y * h);
@@ -173,7 +216,13 @@ fn render(dir: &Path, step: &Step, number: usize, color: [u8; 3], highlight: boo
             canvas.badge(bx, by, radius, number, color);
         } else {
             let radius = 16.0 * scale;
-            canvas.badge(radius + 12.0 * scale, radius + 12.0 * scale, radius, number, color);
+            canvas.badge(
+                radius + 12.0 * scale,
+                radius + 12.0 * scale,
+                radius,
+                number,
+                color,
+            );
         }
     }
     for note in &step.annotations {
@@ -280,7 +329,10 @@ fn html(
         escape(&describe::duration(summary.duration_ms)),
         summary.step_count
     ));
-    out.push_str(&format!("<p class=\"overview\">{}</p>\n", escape(&summary.overview)));
+    out.push_str(&format!(
+        "<p class=\"overview\">{}</p>\n",
+        escape(&summary.overview)
+    ));
     if !summary.apps.is_empty() {
         out.push_str("<ul class=\"apps\">");
         for app in &summary.apps {
@@ -296,7 +348,11 @@ fn html(
     if summary.sections.len() > 1 {
         out.push_str("<nav><h2>Contents</h2><ol>");
         for section in &summary.sections {
-            let label = if section.app.is_empty() { "Other" } else { &section.app };
+            let label = if section.app.is_empty() {
+                "Other"
+            } else {
+                &section.app
+            };
             let range = if section.from == section.to {
                 format!("Step {}", section.from)
             } else {
@@ -322,10 +378,16 @@ fn html(
         if !step.app.is_empty() {
             facts.push(escape(&step.app));
         }
-        out.push_str(&format!("<p class=\"facts\">{}</p>", facts.join(" &middot; ")));
+        out.push_str(&format!(
+            "<p class=\"facts\">{}</p>",
+            facts.join(" &middot; ")
+        ));
         out.push_str("</div></div>\n");
         if request.notes && !step.note.trim().is_empty() {
-            out.push_str(&format!("<p class=\"note\">{}</p>\n", escape(step.note.trim()).replace('\n', "<br>")));
+            out.push_str(&format!(
+                "<p class=\"note\">{}</p>\n",
+                escape(step.note.trim()).replace('\n', "<br>")
+            ));
         }
         if let Some(Some(image)) = images.get(index) {
             let source = match links {
@@ -342,7 +404,11 @@ fn html(
             ));
         }
         out.push_str("</li>\n");
-        if let Some(pause) = summary.pauses.iter().find(|pause| pause.after as usize == number) {
+        if let Some(pause) = summary
+            .pauses
+            .iter()
+            .find(|pause| pause.after as usize == number)
+        {
             out.push_str(&format!(
                 "<li class=\"pause\">Paused for {}</li>\n",
                 escape(&describe::duration(pause.ms))
@@ -429,7 +495,10 @@ fn markdown(
     out.push_str("\n\n");
     for (index, step) in session.steps.iter().enumerate() {
         let number = index + 1;
-        out.push_str(&format!("## {number}. {}\n\n", step.description.replace('\n', " ")));
+        out.push_str(&format!(
+            "## {number}. {}\n\n",
+            step.description.replace('\n', " ")
+        ));
         let mut facts = vec![clock(step.at)];
         if !step.app.is_empty() {
             facts.push(step.app.clone());
@@ -452,7 +521,10 @@ fn markdown(
             out.push_str(&format!("Recorded on {}", system.os));
         }
         for monitor in &system.monitors {
-            out.push_str(&format!(", {}×{} at {}%", monitor.width, monitor.height, monitor.scale));
+            out.push_str(&format!(
+                ", {}×{} at {}%",
+                monitor.width, monitor.height, monitor.scale
+            ));
         }
         out.push('\n');
     }
@@ -533,7 +605,8 @@ fn dos_now() -> (u16, u16) {
     let seconds = (library::now_ms() / 1000) as i64;
     let (year, month, day) = civil(seconds.div_euclid(86_400));
     let rest = seconds.rem_euclid(86_400);
-    let time = ((rest / 3600) as u16) << 11 | (((rest / 60) % 60) as u16) << 5 | ((rest % 60) / 2) as u16;
+    let time =
+        ((rest / 3600) as u16) << 11 | (((rest / 60) % 60) as u16) << 5 | ((rest % 60) / 2) as u16;
     let date = ((year - 1980).clamp(0, 127) as u16) << 9 | (month as u16) << 5 | day as u16;
     (time, date)
 }
@@ -571,7 +644,10 @@ mod tests {
         zip.add("a.txt", b"hello");
         let bytes = zip.finish();
         assert_eq!(&bytes[..4], &[0x50, 0x4b, 0x03, 0x04]);
-        assert_eq!(&bytes[bytes.len() - 22..bytes.len() - 18], &[0x50, 0x4b, 0x05, 0x06]);
+        assert_eq!(
+            &bytes[bytes.len() - 22..bytes.len() - 18],
+            &[0x50, 0x4b, 0x05, 0x06]
+        );
     }
 
     #[test]

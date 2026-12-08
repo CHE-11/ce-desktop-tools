@@ -129,7 +129,11 @@ impl Permissions {
     pub fn save_rule(&self, rule: PermissionRule) -> Result<PermissionRulesState, String> {
         let folder = self.writable_folder()?;
         {
-            let _work = self.inner.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _work = self
+                .inner
+                .work
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut rule = rules::prepare(rule)?;
             let mut list = get(&self.inner.rules);
             let old = list.iter().find(|existing| existing.id == rule.id).cloned();
@@ -179,7 +183,11 @@ impl Permissions {
 
     pub fn delete_rule(&self, id: &str) -> Result<PermissionRulesState, String> {
         let folder = self.writable_folder()?;
-        let _work = self.inner.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _work = self
+            .inner
+            .work
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut list = get(&self.inner.rules);
         let Some(index) = list.iter().position(|rule| rule.id == id) else {
             return Err("That rule is no longer in the list.".into());
@@ -197,7 +205,11 @@ impl Permissions {
     /// Holds Store app rules at `Deny` and closes desktop programs that are
     /// using a capability their rule blocks.
     pub fn enforce(&self) {
-        let _work = self.inner.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _work = self
+            .inner
+            .work
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let enabled: Vec<PermissionRule> = get(&self.inner.rules)
             .into_iter()
             .filter(|rule| rule.enabled)
@@ -335,14 +347,24 @@ mod tests {
             capabilities: vec!["microphone".into(), "webcam".into()],
             ..PermissionRule::default()
         };
-        rule.previous.insert("microphone".into(), Some("Allow".into()));
+        rule.previous
+            .insert("microphone".into(), Some("Allow".into()));
         rule.previous.insert("webcam".into(), None);
         let mut writes = Vec::new();
         let mut previous = rule.previous.clone();
-        restore_with(&rule, &rule.applied(), &mut previous, |capability, key, value| {
-            writes.push((capability.to_string(), key.to_string(), value.map(str::to_string)));
-            Ok(())
-        })
+        restore_with(
+            &rule,
+            &rule.applied(),
+            &mut previous,
+            |capability, key, value| {
+                writes.push((
+                    capability.to_string(),
+                    key.to_string(),
+                    value.map(str::to_string),
+                ));
+                Ok(())
+            },
+        )
         .unwrap();
         assert!(previous.is_empty());
         assert_eq!(

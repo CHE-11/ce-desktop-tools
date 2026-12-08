@@ -59,7 +59,11 @@ impl Window {
     pub fn is_shell(&self) -> bool {
         matches!(
             self.class.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow"
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "NotifyIconOverflowWindow"
         ) || (self.exe.eq_ignore_ascii_case("explorer.exe") && self.title.is_empty())
     }
 }
@@ -106,7 +110,11 @@ pub fn focused() -> Option<Element> {
 
 fn read(automation: &IUIAutomation, element: &IUIAutomationElement) -> Element {
     let mut found = Element {
-        name: clean(&unsafe { element.CurrentName() }.map(|name| name.to_string()).unwrap_or_default()),
+        name: clean(
+            &unsafe { element.CurrentName() }
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+        ),
         control_type: unsafe { element.CurrentLocalizedControlType() }
             .map(|kind| kind.to_string().trim().to_lowercase())
             .unwrap_or_default(),
@@ -129,7 +137,11 @@ fn read(automation: &IUIAutomation, element: &IUIAutomationElement) -> Element {
         let Ok(parent) = (unsafe { walker.GetParentElement(&current) }) else {
             break;
         };
-        let name = clean(&unsafe { parent.CurrentName() }.map(|name| name.to_string()).unwrap_or_default());
+        let name = clean(
+            &unsafe { parent.CurrentName() }
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+        );
         let kind = unsafe { parent.CurrentLocalizedControlType() }
             .map(|kind| kind.to_string().trim().to_lowercase())
             .unwrap_or_default();
@@ -210,11 +222,7 @@ fn window(hwnd: HWND) -> Option<Window> {
         }
     }
     let path = process_path(pid);
-    let exe = path
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(&path)
-        .to_string();
+    let exe = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string();
     Some(Window {
         hwnd: hwnd.0 as isize,
         title: clean(&title),
@@ -287,7 +295,9 @@ fn app_label(path: &str, exe: &str) -> String {
         .or_else(|| description_of(path))
         .unwrap_or_else(|| tidy_exe(exe));
     if let Ok(mut labels) = LABELS.lock() {
-        labels.get_or_insert_with(HashMap::new).insert(key, label.clone());
+        labels
+            .get_or_insert_with(HashMap::new)
+            .insert(key, label.clone());
     }
     label
 }
@@ -367,8 +377,13 @@ fn description_of(path: &str) -> Option<String> {
             .encode_utf16()
             .chain(Some(0))
             .collect();
-        if !VerQueryValueW(data.as_ptr().cast(), PCWSTR(key.as_ptr()), &mut pointer, &mut length)
-            .as_bool()
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            PCWSTR(key.as_ptr()),
+            &mut pointer,
+            &mut length,
+        )
+        .as_bool()
             || length == 0
             || pointer.is_null()
         {

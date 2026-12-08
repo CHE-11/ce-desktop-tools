@@ -134,7 +134,13 @@ pub fn thumbnail(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String>
     encode(small.as_raw(), small.width(), small.height(), "jpeg", 78)
 }
 
-pub fn encode(rgb: &[u8], width: u32, height: u32, format: &str, quality: u8) -> Result<Vec<u8>, String> {
+pub fn encode(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    format: &str,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let written = if format == "jpeg" {
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
@@ -211,7 +217,9 @@ impl Canvas {
         let index = ((y * self.width + x) * 4) as usize;
         let pixel = &mut self.surface.bytes_mut()[index..index + 4];
         let alpha = alpha.clamp(0.0, 1.0);
-        let mix = |under: u8, over: u8| (under as f32 * (1.0 - alpha) + over as f32 * alpha).round() as u8;
+        let mix = |under: u8, over: u8| {
+            (under as f32 * (1.0 - alpha) + over as f32 * alpha).round() as u8
+        };
         pixel[0] = mix(pixel[0], rgb[2]);
         pixel[1] = mix(pixel[1], rgb[1]);
         pixel[2] = mix(pixel[2], rgb[0]);
@@ -230,7 +238,8 @@ impl Canvas {
         let y1 = (cy + outer + 1.0).ceil() as i32;
         for y in y0.max(0)..=y1.min(self.height - 1) {
             for x in x0.max(0)..=x1.min(self.width - 1) {
-                let distance = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+                let distance =
+                    ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
                 let outside = (distance - outer + 0.5).clamp(0.0, 1.0);
                 let inside = if inner > 0.0 {
                     (inner - distance + 0.5).clamp(0.0, 1.0)
@@ -245,7 +254,15 @@ impl Canvas {
         }
     }
 
-    pub fn fill_rect(&mut self, left: i32, top: i32, right: i32, bottom: i32, rgb: [u8; 3], alpha: f32) {
+    pub fn fill_rect(
+        &mut self,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        rgb: [u8; 3],
+        alpha: f32,
+    ) {
         for y in top.max(0)..bottom.min(self.height) {
             for x in left.max(0)..right.min(self.width) {
                 self.blend(x, y, rgb, alpha);
@@ -253,7 +270,15 @@ impl Canvas {
         }
     }
 
-    pub fn rect_outline(&mut self, left: i32, top: i32, right: i32, bottom: i32, thickness: i32, rgb: [u8; 3]) {
+    pub fn rect_outline(
+        &mut self,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        thickness: i32,
+        rgb: [u8; 3],
+    ) {
         let t = thickness.max(1);
         self.fill_rect(left, top, right, top + t, rgb, 1.0);
         self.fill_rect(left, bottom - t, right, bottom, rgb, 1.0);
@@ -278,7 +303,14 @@ impl Canvas {
         let head = (thickness * 5.0).max(14.0);
         for side in [-0.5f32, 0.5] {
             let wing = angle + std::f32::consts::PI + side;
-            self.line(x1, y1, x1 + head * wing.cos(), y1 + head * wing.sin(), thickness, rgb);
+            self.line(
+                x1,
+                y1,
+                x1 + head * wing.cos(),
+                y1 + head * wing.sin(),
+                thickness,
+                rgb,
+            );
         }
     }
 
@@ -330,14 +362,25 @@ impl Canvas {
         self.fill_circle(cx, cy, radius + 1.5, [255, 255, 255], 1.0);
         self.fill_circle(cx, cy, radius - 1.0, rgb, 1.0);
         let text = number.to_string();
-        let size = if text.len() > 2 { radius * 0.95 } else { radius * 1.2 };
+        let size = if text.len() > 2 {
+            radius * 0.95
+        } else {
+            radius * 1.2
+        };
         let rect = RECT {
             left: (cx - radius) as i32,
             top: (cy - radius) as i32,
             right: (cx + radius) as i32,
             bottom: (cy + radius) as i32,
         };
-        self.text(&text, rect, size, 700, [255, 255, 255], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        self.text(
+            &text,
+            rect,
+            size,
+            700,
+            [255, 255, 255],
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
     }
 
     /// A text callout with a dark box behind it, kept inside the picture.
@@ -353,14 +396,28 @@ impl Canvas {
         let left = x.clamp(0, (self.width - box_w).max(0));
         let top = y.clamp(0, (self.height - box_h).max(0));
         self.fill_rect(left, top, left + box_w, top + box_h, [17, 17, 20], 0.86);
-        self.fill_rect(left, top, left + (padding / 3).max(3), top + box_h, rgb, 1.0);
+        self.fill_rect(
+            left,
+            top,
+            left + (padding / 3).max(3),
+            top + box_h,
+            rgb,
+            1.0,
+        );
         let rect = RECT {
             left: left + padding,
             top: top + padding,
             right: left + box_w - padding + 2,
             bottom: top + box_h - padding + 2,
         };
-        self.text(text, rect, size, 600, [250, 250, 250], DT_LEFT | DT_WORDBREAK);
+        self.text(
+            text,
+            rect,
+            size,
+            600,
+            [250, 250, 250],
+            DT_LEFT | DT_WORDBREAK,
+        );
     }
 
     fn measure(&self, text: &str, size: f32, max_width: i32) -> (i32, i32) {
@@ -444,6 +501,9 @@ mod tests {
 
     #[test]
     fn bgra_turns_into_rgb() {
-        assert_eq!(bgra_to_rgb(&[1, 2, 3, 255, 4, 5, 6, 0]), vec![3, 2, 1, 6, 5, 4]);
+        assert_eq!(
+            bgra_to_rgb(&[1, 2, 3, 255, 4, 5, 6, 0]),
+            vec![3, 2, 1, 6, 5, 4]
+        );
     }
 }

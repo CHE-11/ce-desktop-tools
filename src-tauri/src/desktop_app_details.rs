@@ -772,9 +772,8 @@ pub(crate) fn read_file_metadata(path: &Path) -> FileVersionMetadata {
     let company = query_field("CompanyName").and_then(clean_publisher);
     let description = query_field("FileDescription");
     let product = query_field("ProductName");
-    let version = short_version(
-        query_field("FileVersion").or_else(|| query_field("ProductVersion")),
-    );
+    let version =
+        short_version(query_field("FileVersion").or_else(|| query_field("ProductVersion")));
     FileVersionMetadata {
         company,
         description,

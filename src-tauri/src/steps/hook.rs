@@ -28,7 +28,9 @@ static THREAD: AtomicU32 = AtomicU32::new(0);
 
 pub fn start(sink: Sender<Event>) -> Result<(), String> {
     stop();
-    *SINK.lock().map_err(|_| "The input hook is busy.".to_string())? = Some(sink);
+    *SINK
+        .lock()
+        .map_err(|_| "The input hook is busy.".to_string())? = Some(sink);
     let (ready, started) = mpsc::channel();
     thread::Builder::new()
         .name("steps-hook".into())
@@ -96,14 +98,48 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             let y = info.pt.y;
             let wheel = (info.mouseData >> 16) as u16 as i16 as i32;
             let event = match wparam.0 as u32 {
-                WM_LBUTTONDOWN => Some(Event::Down { button: Button::Left, x, y }),
-                WM_LBUTTONUP => Some(Event::Up { button: Button::Left, x, y }),
-                WM_RBUTTONDOWN => Some(Event::Down { button: Button::Right, x, y }),
-                WM_RBUTTONUP => Some(Event::Up { button: Button::Right, x, y }),
-                WM_MBUTTONDOWN => Some(Event::Down { button: Button::Middle, x, y }),
-                WM_MBUTTONUP => Some(Event::Up { button: Button::Middle, x, y }),
-                WM_MOUSEWHEEL => Some(Event::Wheel { delta: wheel, horizontal: false, x, y }),
-                WM_MOUSEHWHEEL => Some(Event::Wheel { delta: wheel, horizontal: true, x, y }),
+                WM_LBUTTONDOWN => Some(Event::Down {
+                    button: Button::Left,
+                    x,
+                    y,
+                }),
+                WM_LBUTTONUP => Some(Event::Up {
+                    button: Button::Left,
+                    x,
+                    y,
+                }),
+                WM_RBUTTONDOWN => Some(Event::Down {
+                    button: Button::Right,
+                    x,
+                    y,
+                }),
+                WM_RBUTTONUP => Some(Event::Up {
+                    button: Button::Right,
+                    x,
+                    y,
+                }),
+                WM_MBUTTONDOWN => Some(Event::Down {
+                    button: Button::Middle,
+                    x,
+                    y,
+                }),
+                WM_MBUTTONUP => Some(Event::Up {
+                    button: Button::Middle,
+                    x,
+                    y,
+                }),
+                WM_MOUSEWHEEL => Some(Event::Wheel {
+                    delta: wheel,
+                    horizontal: false,
+                    x,
+                    y,
+                }),
+                WM_MOUSEHWHEEL => Some(Event::Wheel {
+                    delta: wheel,
+                    horizontal: true,
+                    x,
+                    y,
+                }),
                 _ => None,
             };
             if let Some(event) = event {

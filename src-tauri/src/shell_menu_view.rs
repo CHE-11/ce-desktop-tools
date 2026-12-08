@@ -321,13 +321,15 @@ mod imp {
         let mut progid_desc: HashMap<String, String> = HashMap::new();
 
         for scope in [ShellMenuScope::Machine, ShellMenuScope::User] {
-            let Ok(classes) = root(scope).open_subkey_with_flags("Software\\Classes", read_flags(scope))
+            let Ok(classes) =
+                root(scope).open_subkey_with_flags("Software\\Classes", read_flags(scope))
             else {
                 continue;
             };
             for key_name in classes.enum_keys().flatten() {
                 if key_name.starts_with('.') {
-                    if let Ok(ext_key) = classes.open_subkey_with_flags(&key_name, read_flags(scope))
+                    if let Ok(ext_key) =
+                        classes.open_subkey_with_flags(&key_name, read_flags(scope))
                     {
                         if let Ok(progid) = ext_key.get_value::<String, _>("") {
                             let progid = progid.trim().to_string();
@@ -374,7 +376,8 @@ mod imp {
             // 1. Common shell targets
             for &(target, label) in COMMON_TARGETS {
                 let shell_path = format!("{target}\\shell");
-                if let Ok(shell_key) = classes.open_subkey_with_flags(&shell_path, read_flags(scope))
+                if let Ok(shell_key) =
+                    classes.open_subkey_with_flags(&shell_path, read_flags(scope))
                 {
                     collect_verbs(
                         &shell_key,
@@ -464,7 +467,8 @@ mod imp {
                 };
                 let lower = key_name.to_lowercase();
                 let mut exts = progid_exts.get(&lower).cloned().unwrap_or_default();
-                if key_name.starts_with('.') && !exts.iter().any(|e| e.eq_ignore_ascii_case(&key_name))
+                if key_name.starts_with('.')
+                    && !exts.iter().any(|e| e.eq_ignore_ascii_case(&key_name))
                 {
                     exts.insert(0, key_name.clone());
                 }
@@ -647,7 +651,10 @@ mod imp {
             match key.delete_value(value_name) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(map_reg_error("Couldn't update the context menu entry", error)),
+                Err(error) => Err(map_reg_error(
+                    "Couldn't update the context menu entry",
+                    error,
+                )),
             }
         }
     }
@@ -680,7 +687,10 @@ mod imp {
             )
         };
         if (code.0 as isize) <= 32 {
-            return Err(format!("Couldn't open Registry Editor (code {}).", code.0 as isize));
+            return Err(format!(
+                "Couldn't open Registry Editor (code {}).",
+                code.0 as isize
+            ));
         }
         Ok(())
     }
@@ -713,10 +723,7 @@ mod imp {
             )
         };
         if hr == 0 {
-            let end = buffer
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(buffer.len());
+            let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
             let resolved = String::from_utf16_lossy(&buffer[..end]).trim().to_string();
             if !resolved.is_empty() {
                 return resolved;

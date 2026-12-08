@@ -307,7 +307,9 @@ pub fn prepare_script(body: &str, extension: &str) -> Result<String, String> {
 static NEXT_SCRIPT: AtomicU64 = AtomicU64::new(1);
 
 fn to_crlf(body: &str) -> String {
-    body.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n")
+    body.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n")
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {

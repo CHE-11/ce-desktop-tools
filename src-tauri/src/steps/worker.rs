@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, ToUnicodeEx};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetDoubleClickTime, GetKeyboardLayout, ToUnicodeEx,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowThreadProcessId, SM_CXDOUBLECLK, SM_CXDRAG,
 };
@@ -54,9 +56,22 @@ pub struct Key {
 }
 
 pub enum Event {
-    Down { button: Button, x: i32, y: i32 },
-    Up { button: Button, x: i32, y: i32 },
-    Wheel { delta: i32, horizontal: bool, x: i32, y: i32 },
+    Down {
+        button: Button,
+        x: i32,
+        y: i32,
+    },
+    Up {
+        button: Button,
+        x: i32,
+        y: i32,
+    },
+    Wheel {
+        delta: i32,
+        horizontal: bool,
+        x: i32,
+        y: i32,
+    },
     Key(Key),
     Comment(String),
     Screenshot,
@@ -123,7 +138,13 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn new(app: AppHandle, control: Arc<Control>, settings: StepsFile, dir: PathBuf, session: Session) -> Self {
+    pub fn new(
+        app: AppHandle,
+        control: Arc<Control>,
+        settings: StepsFile,
+        dir: PathBuf,
+        session: Session,
+    ) -> Self {
         Self {
             app,
             control,
@@ -206,7 +227,9 @@ impl Context {
             .name("steps-writer".into())
             .spawn(move || {
                 for job in jobs {
-                    if let Err(error) = shot::save(&job.shot, &dir, &job.image, &job.thumb, &format, quality) {
+                    if let Err(error) =
+                        shot::save(&job.shot, &dir, &job.image, &job.thumb, &format, quality)
+                    {
                         let _ = app.emit("steps-error", error);
                     }
                 }
@@ -220,7 +243,12 @@ impl Context {
         match event {
             Event::Down { button, x, y } => self.on_down(button, x, y),
             Event::Up { button, x, y } => self.on_up(button, x, y),
-            Event::Wheel { delta, horizontal, x, y } => self.on_wheel(delta, horizontal, x, y),
+            Event::Wheel {
+                delta,
+                horizontal,
+                x,
+                y,
+            } => self.on_wheel(delta, horizontal, x, y),
             Event::Key(key) => self.on_key(key),
             Event::Comment(text) => self.on_comment(text),
             Event::Screenshot => self.on_screenshot(),
@@ -444,7 +472,11 @@ impl Context {
             };
             label = format!("{label}{name}");
         }
-        if crate::hotkeys::owns(&label) || label == "Alt+Tab" || label == "Alt+Shift+Tab" || label.starts_with("Win+Tab") {
+        if crate::hotkeys::owns(&label)
+            || label == "Alt+Tab"
+            || label == "Alt+Shift+Tab"
+            || label.starts_with("Win+Tab")
+        {
             return;
         }
         let plain = !chord.ctrl && !chord.alt && !chord.win;
@@ -457,7 +489,11 @@ impl Context {
         }
         if plain && (key.vk == 0x0D || key.vk == 0x09) && self.typing.is_some() {
             let name = if key.vk == 0x0D { "Enter" } else { "Tab" };
-            let ending = if mods.shift && key.vk == 0x09 { "Shift+Tab" } else { name };
+            let ending = if mods.shift && key.vk == 0x09 {
+                "Shift+Tab"
+            } else {
+                name
+            };
             self.flush_typing_with(None, ending);
             return;
         }
@@ -539,7 +575,11 @@ impl Context {
             kind: "type".into(),
             at: typing.at,
             masked: typing.masked,
-            text: if typing.masked { String::new() } else { typing.text },
+            text: if typing.masked {
+                String::new()
+            } else {
+                typing.text
+            },
             keys: ending.to_string(),
             ..Step::default()
         };
@@ -634,10 +674,18 @@ impl Context {
         if waited {
             self.commit_click(None);
         }
-        if self.typing.as_ref().is_some_and(|typing| typing.last.elapsed() > TYPING_IDLE) {
+        if self
+            .typing
+            .as_ref()
+            .is_some_and(|typing| typing.last.elapsed() > TYPING_IDLE)
+        {
             self.flush_typing(None);
         }
-        if self.scroll.as_ref().is_some_and(|scroll| scroll.last.elapsed() > SCROLL_IDLE) {
+        if self
+            .scroll
+            .as_ref()
+            .is_some_and(|scroll| scroll.last.elapsed() > SCROLL_IDLE)
+        {
             self.flush_scroll();
         }
         self.watch_focus();
@@ -667,7 +715,11 @@ impl Context {
         let Some(window) = uia::foreground() else {
             return;
         };
-        if window.is_ours() || window.is_shell() || window.title.is_empty() || !uia::is_visible(hwnd) {
+        if window.is_ours()
+            || window.is_shell()
+            || window.title.is_empty()
+            || !uia::is_visible(hwnd)
+        {
             return;
         }
         if self.excluded(Some(&window)) {
@@ -688,7 +740,13 @@ impl Context {
         fill_window(&mut step, Some(&window));
         if let (Some(shot), Some(rect)) = (shot.as_ref(), rect) {
             if self.session.scope != "window" {
-                step.target = frame_of(shot, rect.left, rect.top, rect.left + rect.width, rect.top + rect.height);
+                step.target = frame_of(
+                    shot,
+                    rect.left,
+                    rect.top,
+                    rect.left + rect.width,
+                    rect.top + rect.height,
+                );
             }
         }
         self.push(step, shot);
@@ -702,7 +760,11 @@ impl Context {
         step.id = format!("s{}", self.counter);
         step.timestamp = library::now_ms();
         if let Some(shot) = shot {
-            let extension = if self.session.image_format == "jpeg" { "jpg" } else { "png" };
+            let extension = if self.session.image_format == "jpeg" {
+                "jpg"
+            } else {
+                "png"
+            };
             step.image = format!("step-{:03}.{extension}", self.counter);
             step.thumb = format!("thumb-{:03}.jpg", self.counter);
             step.width = shot.width();
@@ -808,7 +870,11 @@ fn frame_in(shot: &Shot, element: &Element, point: Option<(i32, i32)>) -> Option
     let bounds = element.bounds?;
     if let Some((x, y)) = point {
         let slack = 6;
-        if x < bounds.left - slack || x > bounds.right + slack || y < bounds.top - slack || y > bounds.bottom + slack {
+        if x < bounds.left - slack
+            || x > bounds.right + slack
+            || y < bounds.top - slack
+            || y > bounds.bottom + slack
+        {
             return None;
         }
     }
@@ -816,7 +882,10 @@ fn frame_in(shot: &Shot, element: &Element, point: Option<(i32, i32)>) -> Option
 }
 
 fn is_modifier(vk: u16) -> bool {
-    matches!(vk, 0x10 | 0x11 | 0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0x91 | 0xA0..=0xA5)
+    matches!(
+        vk,
+        0x10 | 0x11 | 0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0x91 | 0xA0..=0xA5
+    )
 }
 
 /// The character a key makes in the window's keyboard layout, without disturbing dead keys.
@@ -835,13 +904,25 @@ fn translate(key: &Key, window: Option<&Window>) -> Option<String> {
     }
     let thread = window
         .map(|window| unsafe {
-            GetWindowThreadProcessId(windows::Win32::Foundation::HWND(window.hwnd as *mut core::ffi::c_void), None)
+            GetWindowThreadProcessId(
+                windows::Win32::Foundation::HWND(window.hwnd as *mut core::ffi::c_void),
+                None,
+            )
         })
         .unwrap_or(0);
     let layout = unsafe { GetKeyboardLayout(thread) };
     let mut buffer = [0u16; 8];
     let scan = key.scan | if key.extended { 0xE000 } else { 0 };
-    let count = unsafe { ToUnicodeEx(u32::from(key.vk), scan, &state, &mut buffer, 0x4, Some(layout)) };
+    let count = unsafe {
+        ToUnicodeEx(
+            u32::from(key.vk),
+            scan,
+            &state,
+            &mut buffer,
+            0x4,
+            Some(layout),
+        )
+    };
     if count <= 0 {
         return None;
     }

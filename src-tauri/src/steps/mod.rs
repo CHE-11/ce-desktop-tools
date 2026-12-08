@@ -34,7 +34,12 @@ pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Win+S";
 const SCOPES: &[&str] = &["monitor", "window"];
 const FORMATS: &[&str] = &["png", "jpeg"];
 const DEFAULT_COLOR: &str = "#f97316";
-const DEFAULT_EXCLUDED: &[&str] = &["KeePass.exe", "KeePassXC.exe", "1Password.exe", "Bitwarden.exe"];
+const DEFAULT_EXCLUDED: &[&str] = &[
+    "KeePass.exe",
+    "KeePassXC.exe",
+    "1Password.exe",
+    "Bitwarden.exe",
+];
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static SETTINGS: Mutex<Option<StepsFile>> = Mutex::new(None);
@@ -124,10 +129,10 @@ impl StepsFile {
 
     fn excludes(&self, exe: &str) -> bool {
         !exe.is_empty()
-            && self
-                .excluded_apps
-                .iter()
-                .any(|app| app.eq_ignore_ascii_case(exe) || app.eq_ignore_ascii_case(exe.trim_end_matches(".exe")))
+            && self.excluded_apps.iter().any(|app| {
+                app.eq_ignore_ascii_case(exe)
+                    || app.eq_ignore_ascii_case(exe.trim_end_matches(".exe"))
+            })
     }
 }
 
@@ -283,7 +288,10 @@ struct Live {
 }
 
 pub fn running() -> bool {
-    SESSION.lock().map(|session| session.is_some()).unwrap_or(false)
+    SESSION
+        .lock()
+        .map(|session| session.is_some())
+        .unwrap_or(false)
 }
 
 /// The hotkey stops a running recording, or starts one with the saved options.
@@ -308,7 +316,9 @@ pub fn quick_toggle(app: &AppHandle) {
 }
 
 pub fn start(app: &AppHandle, request: StartRequest) -> Result<StepsStatus, String> {
-    let mut slot = SESSION.lock().map_err(|_| "The recorder is busy.".to_string())?;
+    let mut slot = SESSION
+        .lock()
+        .map_err(|_| "The recorder is busy.".to_string())?;
     if slot.is_some() {
         return Err("A steps recording is already running.".into());
     }
@@ -412,7 +422,9 @@ pub fn add_screenshot() -> Result<(), String> {
 }
 
 fn send(event: worker::Event) -> Result<(), String> {
-    let session = SESSION.lock().map_err(|_| "The recorder is busy.".to_string())?;
+    let session = SESSION
+        .lock()
+        .map_err(|_| "The recorder is busy.".to_string())?;
     let live = session.as_ref().ok_or("No steps recording is running.")?;
     live.sender
         .send(event)
@@ -431,7 +443,9 @@ pub fn stop(app: &AppHandle) -> Result<SessionEntry, String> {
 
 fn stop_inner(app: &AppHandle) -> Result<SessionEntry, String> {
     let (sender, control) = {
-        let session = SESSION.lock().map_err(|_| "The recorder is busy.".to_string())?;
+        let session = SESSION
+            .lock()
+            .map_err(|_| "The recorder is busy.".to_string())?;
         let live = session.as_ref().ok_or("No steps recording is running.")?;
         (live.sender.clone(), live.control.clone())
     };
@@ -547,7 +561,9 @@ pub fn library_copy_text(id: &str) -> Result<(), String> {
 }
 
 fn with_control<T>(change: impl FnOnce(&Control) -> T) -> Result<T, String> {
-    let session = SESSION.lock().map_err(|_| "The recorder is busy.".to_string())?;
+    let session = SESSION
+        .lock()
+        .map_err(|_| "The recorder is busy.".to_string())?;
     let live = session.as_ref().ok_or("No steps recording is running.")?;
     Ok(change(&live.control))
 }
@@ -569,7 +585,11 @@ pub(crate) fn snapshot(control: &Control, phase: &str) -> StepsStatus {
         steps: control.steps.load(Ordering::Relaxed),
         elapsed_ms: control.elapsed_ms(),
         masked: control.masked.load(Ordering::Relaxed),
-        last: control.last.lock().map(|last| last.clone()).unwrap_or_default(),
+        last: control
+            .last
+            .lock()
+            .map(|last| last.clone())
+            .unwrap_or_default(),
         max_steps: control.max_steps,
     }
 }

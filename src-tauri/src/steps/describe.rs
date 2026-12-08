@@ -90,12 +90,18 @@ fn container_of(step: &Step) -> String {
     let Some(element) = step.element.as_ref() else {
         return String::new();
     };
-    if element.parent.is_empty() || element.parent == step.window || element.parent == element.name {
+    if element.parent.is_empty() || element.parent == step.window || element.parent == element.name
+    {
         return String::new();
     }
     match element.parent_type.as_str() {
-        "menu" | "menu bar" | "toolbar" | "tool bar" | "list" | "tree" | "tab" | "group" | "dialog" => {
-            format!(" in the {} {}", quoted(&element.parent), element.parent_type)
+        "menu" | "menu bar" | "toolbar" | "tool bar" | "list" | "tree" | "tab" | "group"
+        | "dialog" => {
+            format!(
+                " in the {} {}",
+                quoted(&element.parent),
+                element.parent_type
+            )
         }
         _ => String::new(),
     }
@@ -302,7 +308,10 @@ pub fn summary(session: &Session) -> Summary {
     for (index, step) in session.steps.iter().enumerate() {
         let number = index as u32 + 1;
         let app = if step.app.is_empty() {
-            sections.last().map(|section| section.app.clone()).unwrap_or_default()
+            sections
+                .last()
+                .map(|section| section.app.clone())
+                .unwrap_or_default()
         } else {
             step.app.clone()
         };
@@ -352,19 +361,38 @@ pub fn summary(session: &Session) -> Summary {
     }
 }
 
-fn overview(session: &Session, apps: &[AppUse], counts: &Counts, duration_ms: u64, pauses: &[Pause]) -> String {
+fn overview(
+    session: &Session,
+    apps: &[AppUse],
+    counts: &Counts,
+    duration_ms: u64,
+    pauses: &[Pause],
+) -> String {
     let steps = session.steps.len() as u32;
     if steps == 0 {
         return "No steps were recorded.".into();
     }
     let names: Vec<String> = apps.iter().map(|app| app.app.clone()).collect();
-    let mut text = format!("{} over {}", plural(steps, "step", "steps"), duration(duration_ms));
+    let mut text = format!(
+        "{} over {}",
+        plural(steps, "step", "steps"),
+        duration(duration_ms)
+    );
     if !names.is_empty() {
         text.push_str(&format!(" in {}", list_words(&names)));
     }
     text.push('.');
-    let first = session.steps.iter().find(|step| !step.app.is_empty()).map(|step| step.app.clone());
-    let last = session.steps.iter().rev().find(|step| !step.app.is_empty()).map(|step| step.app.clone());
+    let first = session
+        .steps
+        .iter()
+        .find(|step| !step.app.is_empty())
+        .map(|step| step.app.clone());
+    let last = session
+        .steps
+        .iter()
+        .rev()
+        .find(|step| !step.app.is_empty())
+        .map(|step| step.app.clone());
     if let (Some(first), Some(last)) = (first, last) {
         if names.len() > 1 && first != last {
             text.push_str(&format!(" It starts in {first} and ends in {last}."));
@@ -390,7 +418,11 @@ fn overview(session: &Session, apps: &[AppUse], counts: &Counts, duration_ms: u6
         parts.push(plural(counts.comments, "comment", "comments"));
     }
     if counts.screenshots > 0 {
-        parts.push(plural(counts.screenshots, "extra screenshot", "extra screenshots"));
+        parts.push(plural(
+            counts.screenshots,
+            "extra screenshot",
+            "extra screenshots",
+        ));
     }
     if !parts.is_empty() {
         let joined = list_words(&parts);
@@ -451,7 +483,9 @@ pub fn text_report(session: &Session, summary: &Summary, notes: bool) -> String 
             let screens: Vec<String> = system
                 .monitors
                 .iter()
-                .map(|monitor| format!("{}x{} at {}%", monitor.width, monitor.height, monitor.scale))
+                .map(|monitor| {
+                    format!("{}x{} at {}%", monitor.width, monitor.height, monitor.scale)
+                })
                 .collect();
             out.push_str(&format!(", screens {}", screens.join(", ")));
         }
@@ -531,7 +565,11 @@ mod tests {
         assert_eq!(summary.pauses.len(), 1);
         assert_eq!(summary.pauses[0].after, 1);
         assert_eq!(summary.title, "Steps in Notepad and Excel");
-        assert!(summary.overview.starts_with("3 steps over 42 s in Notepad and Excel."));
+        assert!(
+            summary
+                .overview
+                .starts_with("3 steps over 42 s in Notepad and Excel.")
+        );
     }
 
     #[test]

@@ -137,7 +137,12 @@ pub fn discover() -> Result<PathDiscovery, String> {
         .filter(|item| !item.is_empty)
         .map(|item| normalize_path_key(&item.expanded))
         .collect();
-    let path_commands = commands_on_path(snapshot.effective_path.iter().map(|item| item.expanded.as_str()));
+    let path_commands = commands_on_path(
+        snapshot
+            .effective_path
+            .iter()
+            .map(|item| item.expanded.as_str()),
+    );
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut suggestions = Vec::new();
@@ -259,7 +264,11 @@ pub fn discover() -> Result<PathDiscovery, String> {
             .cmp(&a.new_command_count.min(1))
             .then_with(|| a.reason.cmp(&b.reason))
             .then_with(|| b.new_command_count.cmp(&a.new_command_count))
-            .then_with(|| a.label.to_ascii_lowercase().cmp(&b.label.to_ascii_lowercase()))
+            .then_with(|| {
+                a.label
+                    .to_ascii_lowercase()
+                    .cmp(&b.label.to_ascii_lowercase())
+            })
     });
     if suggestions.len() > MAX_RESULTS {
         suggestions.truncate(MAX_RESULTS);
@@ -275,7 +284,11 @@ pub fn discover() -> Result<PathDiscovery, String> {
 }
 
 fn scan_roots() -> Vec<ScanRoot> {
-    let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+    let var = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
     let mut roots = Vec::new();
 
     if let Some(local) = var("LOCALAPPDATA") {
@@ -297,20 +310,37 @@ fn scan_roots() -> Vec<ScanRoot> {
                 name.starts_with('.')
                     || matches!(
                         name,
-                        "bin" | "go" | "tools" | "scoop" | "sdk" | "sdks" | "flutter" | "miniconda3"
-                            | "anaconda3" | "miniforge3" | "android"
+                        "bin"
+                            | "go"
+                            | "tools"
+                            | "scoop"
+                            | "sdk"
+                            | "sdks"
+                            | "flutter"
+                            | "miniconda3"
+                            | "anaconda3"
+                            | "miniforge3"
+                            | "android"
                     )
             },
         });
     }
-    for (name, source) in [("ProgramFiles", "Program Files"), ("ProgramFiles(x86)", "Program Files (x86)")] {
+    for (name, source) in [
+        ("ProgramFiles", "Program Files"),
+        ("ProgramFiles(x86)", "Program Files (x86)"),
+    ] {
         if let Some(path) = var(name) {
             roots.push(ScanRoot {
                 source,
                 token: None,
                 path: PathBuf::from(path),
                 max_depth: 4,
-                top_filter: |name| !matches!(name, "windowsapps" | "windows defender" | "windows nt" | "common files"),
+                top_filter: |name| {
+                    !matches!(
+                        name,
+                        "windowsapps" | "windows defender" | "windows nt" | "common files"
+                    )
+                },
             });
         }
     }
@@ -320,7 +350,12 @@ fn scan_roots() -> Vec<ScanRoot> {
             token: Some("%APPDATA%".into()),
             path: PathBuf::from(roaming),
             max_depth: 4,
-            top_filter: |name| !matches!(name, "microsoft" | "mozilla" | "code" | "cursor" | "discord" | "slack"),
+            top_filter: |name| {
+                !matches!(
+                    name,
+                    "microsoft" | "mozilla" | "code" | "cursor" | "discord" | "slack"
+                )
+            },
         });
     }
     if let Some(local) = var("LOCALAPPDATA") {
@@ -332,8 +367,15 @@ fn scan_roots() -> Vec<ScanRoot> {
             top_filter: |name| {
                 !matches!(
                     name,
-                    "packages" | "microsoft" | "programs" | "google" | "mozilla" | "d3dscache" | "nvidia"
-                        | "comms" | "connecteddevicesplatform"
+                    "packages"
+                        | "microsoft"
+                        | "programs"
+                        | "google"
+                        | "mozilla"
+                        | "d3dscache"
+                        | "nvidia"
+                        | "comms"
+                        | "connecteddevicesplatform"
                 )
             },
         });
@@ -344,7 +386,12 @@ fn scan_roots() -> Vec<ScanRoot> {
             token: None,
             path: PathBuf::from(data),
             max_depth: 3,
-            top_filter: |name| !matches!(name, "microsoft" | "packages" | "nvidia corporation" | "regid.1991-06.com.microsoft"),
+            top_filter: |name| {
+                !matches!(
+                    name,
+                    "microsoft" | "packages" | "nvidia corporation" | "regid.1991-06.com.microsoft"
+                )
+            },
         });
     }
     let drive = var("SystemDrive").unwrap_or_else(|| "C:".into());
@@ -356,9 +403,28 @@ fn scan_roots() -> Vec<ScanRoot> {
         top_filter: |name| {
             matches!(
                 name,
-                "tools" | "bin" | "sdk" | "msys64" | "cygwin64" | "cygwin" | "mingw64" | "mingw"
-                    | "strawberry" | "flutter" | "android" | "ffmpeg" | "php" | "sqlite" | "vcpkg" | "ghcup"
-                    | "gradle" | "hashicorp" | "spice64" | "sysinternals" | "xampp" | "laragon"
+                "tools"
+                    | "bin"
+                    | "sdk"
+                    | "msys64"
+                    | "cygwin64"
+                    | "cygwin"
+                    | "mingw64"
+                    | "mingw"
+                    | "strawberry"
+                    | "flutter"
+                    | "android"
+                    | "ffmpeg"
+                    | "php"
+                    | "sqlite"
+                    | "vcpkg"
+                    | "ghcup"
+                    | "gradle"
+                    | "hashicorp"
+                    | "spice64"
+                    | "sysinternals"
+                    | "xampp"
+                    | "laragon"
             ) || name.starts_with("python")
                 || name.starts_with("ruby")
                 || name.starts_with("go")
@@ -375,9 +441,9 @@ fn commands_on_path<'a>(dirs: impl Iterator<Item = &'a str>) -> HashSet<String> 
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let is_executable = Path::new(&name)
-                .extension()
-                .is_some_and(|ext| EXECUTABLE_EXTS.contains(&ext.to_string_lossy().to_ascii_lowercase().as_str()));
+            let is_executable = Path::new(&name).extension().is_some_and(|ext| {
+                EXECUTABLE_EXTS.contains(&ext.to_string_lossy().to_ascii_lowercase().as_str())
+            });
             if is_executable {
                 stems.insert(command_stem(&name));
             }
@@ -396,8 +462,12 @@ fn command_stem(name: &str) -> String {
 fn is_junk_command(name: &str) -> bool {
     let stem = command_stem(name);
     stem.is_empty()
-        || JUNK_COMMAND_PREFIXES.iter().any(|prefix| stem.starts_with(prefix))
-        || JUNK_COMMAND_SUFFIXES.iter().any(|suffix| stem.ends_with(suffix))
+        || JUNK_COMMAND_PREFIXES
+            .iter()
+            .any(|prefix| stem.starts_with(prefix))
+        || JUNK_COMMAND_SUFFIXES
+            .iter()
+            .any(|suffix| stem.ends_with(suffix))
 }
 
 fn is_cli_name(name: &str) -> bool {
@@ -433,7 +503,10 @@ fn newest_versions(suggestions: Vec<PathSuggestion>) -> Vec<PathSuggestion> {
             }
         }
     }
-    order.into_iter().filter_map(|key| best.remove(&key)).collect()
+    order
+        .into_iter()
+        .filter_map(|key| best.remove(&key))
+        .collect()
 }
 
 fn version_key(path: &str) -> String {
@@ -456,7 +529,10 @@ fn version_key(path: &str) -> String {
 fn tokenized(root: &ScanRoot, root_key: &str, expanded: &str) -> String {
     match &root.token {
         Some(token) if normalize_path_key(expanded).starts_with(root_key) => {
-            format!("{token}{}", &expanded[root.path.to_string_lossy().trim_end_matches('\\').len()..])
+            format!(
+                "{token}{}",
+                &expanded[root.path.to_string_lossy().trim_end_matches('\\').len()..]
+            )
         }
         _ => expanded.to_string(),
     }
@@ -471,7 +547,11 @@ fn label_for(root: &ScanRoot, dir: &Path) -> String {
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
         .unwrap_or_else(|| root.source.to_string());
     let trimmed = first.trim_start_matches('.');
-    if trimmed.is_empty() { first } else { trimmed.to_string() }
+    if trimmed.is_empty() {
+        first
+    } else {
+        trimmed.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -496,7 +576,10 @@ mod tests {
             tokenized(&home, &key, "C:\\Users\\Me\\.bun\\bin"),
             "%USERPROFILE%\\.bun\\bin"
         );
-        assert_eq!(label_for(&home, Path::new("C:\\Users\\Me\\.bun\\bin")), "bun");
+        assert_eq!(
+            label_for(&home, Path::new("C:\\Users\\Me\\.bun\\bin")),
+            "bun"
+        );
 
         let program_files = root("C:\\Program Files", None);
         let key = normalize_path_key("C:\\Program Files");
@@ -504,7 +587,10 @@ mod tests {
             tokenized(&program_files, &key, "C:\\Program Files\\Git\\cmd"),
             "C:\\Program Files\\Git\\cmd"
         );
-        assert_eq!(label_for(&program_files, Path::new("C:\\Program Files\\Git\\cmd")), "Git");
+        assert_eq!(
+            label_for(&program_files, Path::new("C:\\Program Files\\Git\\cmd")),
+            "Git"
+        );
     }
 
     #[test]

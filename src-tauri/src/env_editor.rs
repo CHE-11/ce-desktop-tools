@@ -361,7 +361,10 @@ pub(crate) fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
                 }
                 let x_trim = x_num.trim_start_matches('0');
                 let y_trim = y_num.trim_start_matches('0');
-                let order = x_trim.len().cmp(&y_trim.len()).then_with(|| x_trim.cmp(y_trim));
+                let order = x_trim
+                    .len()
+                    .cmp(&y_trim.len())
+                    .then_with(|| x_trim.cmp(y_trim));
                 if order != Ordering::Equal {
                     return order;
                 }
@@ -1022,14 +1025,16 @@ mod imp {
 
     pub fn preview_import(path: String) -> Result<ImportPreview, String> {
         let backup = read_backup_file(&path)?;
-        let sys_existing: HashMap<String, (EnvValueKind, String)> = read_scope_raw(EnvScope::System)?
-            .into_iter()
-            .map(|v| (v.name.to_ascii_lowercase(), (v.kind, v.value)))
-            .collect();
-        let user_existing: HashMap<String, (EnvValueKind, String)> = read_scope_raw(EnvScope::User)?
-            .into_iter()
-            .map(|v| (v.name.to_ascii_lowercase(), (v.kind, v.value)))
-            .collect();
+        let sys_existing: HashMap<String, (EnvValueKind, String)> =
+            read_scope_raw(EnvScope::System)?
+                .into_iter()
+                .map(|v| (v.name.to_ascii_lowercase(), (v.kind, v.value)))
+                .collect();
+        let user_existing: HashMap<String, (EnvValueKind, String)> =
+            read_scope_raw(EnvScope::User)?
+                .into_iter()
+                .map(|v| (v.name.to_ascii_lowercase(), (v.kind, v.value)))
+                .collect();
 
         let mut system_add = Vec::new();
         let mut system_change = Vec::new();
@@ -1128,10 +1133,7 @@ mod tests {
         assert!(!looks_like_path(".EXE"));
         assert!(!looks_like_path("utf-8"));
 
-        assert_eq!(
-            normalize_path_key("  C:\\Tools\\Bin\\  "),
-            "c:\\tools\\bin"
-        );
+        assert_eq!(normalize_path_key("  C:\\Tools\\Bin\\  "), "c:\\tools\\bin");
         assert_eq!(normalize_path_key("C:\\"), "c:\\");
     }
 
@@ -1186,8 +1188,14 @@ mod tests {
         assert!(!glob_match("jdk-*-hotspot", "jre-21-hotspot"));
         assert!(!glob_match("Python3*", "Python"));
 
-        assert_eq!(natural_cmp("Python313", "Python39"), std::cmp::Ordering::Greater);
-        assert_eq!(natural_cmp("jdk-17.0.9", "jdk-21.0.1"), std::cmp::Ordering::Less);
+        assert_eq!(
+            natural_cmp("Python313", "Python39"),
+            std::cmp::Ordering::Greater
+        );
+        assert_eq!(
+            natural_cmp("jdk-17.0.9", "jdk-21.0.1"),
+            std::cmp::Ordering::Less
+        );
         assert_eq!(natural_cmp("16", "016"), std::cmp::Ordering::Equal);
     }
 

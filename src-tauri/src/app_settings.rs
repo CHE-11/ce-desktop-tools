@@ -1539,7 +1539,13 @@ mod tests {
         assert!(raw.contains("\"steps\""));
         assert_eq!(saved.steps.scope, "window");
         assert!(saved.steps.mask_all_text);
-        assert!(saved.steps.excluded_apps.iter().any(|app| app == "secret.exe"));
+        assert!(
+            saved
+                .steps
+                .excluded_apps
+                .iter()
+                .any(|app| app == "secret.exe")
+        );
         assert!(raw.contains("\"screenDimmer\""));
         assert!(saved.screen_dimmer.enabled);
         assert_eq!(saved.screen_dimmer.master_brightness, 55);

@@ -129,8 +129,8 @@ pub fn write(folder: &str, rules: &[PermissionRule]) -> Result<(), String> {
         revision: REVISION,
         rules: rules.to_vec(),
     };
-    let mut payload =
-        serde_json::to_vec_pretty(&file).map_err(|error| format!("Couldn't save rules: {error}"))?;
+    let mut payload = serde_json::to_vec_pretty(&file)
+        .map_err(|error| format!("Couldn't save rules: {error}"))?;
     payload.push(b'\n');
     let temporary = path.with_extension("json.tmp");
     fs::write(&temporary, &payload)

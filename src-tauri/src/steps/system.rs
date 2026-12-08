@@ -46,7 +46,9 @@ fn windows_version() -> String {
     else {
         return "Windows".into();
     };
-    let product: String = key.get_value("ProductName").unwrap_or_else(|_| "Windows".into());
+    let product: String = key
+        .get_value("ProductName")
+        .unwrap_or_else(|_| "Windows".into());
     let display: String = key.get_value("DisplayVersion").unwrap_or_default();
     let build: String = key.get_value("CurrentBuild").unwrap_or_default();
     let revision: u32 = key.get_value("UBR").unwrap_or(0);
@@ -90,7 +92,12 @@ fn monitors() -> Vec<MonitorInfo> {
     found
 }
 
-unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+unsafe extern "system" fn collect_monitor(
+    monitor: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    data: LPARAM,
+) -> BOOL {
     let found = unsafe { &mut *(data.0 as *mut Vec<MonitorInfo>) };
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -122,6 +129,9 @@ mod tests {
             os_label("Windows 10 Pro", "24H2", "26100", 2605),
             "Windows 11 Pro 24H2 (build 26100.2605)"
         );
-        assert_eq!(os_label("Windows 10 Home", "22H2", "19045", 0), "Windows 10 Home 22H2 (build 19045)");
+        assert_eq!(
+            os_label("Windows 10 Home", "22H2", "19045", 0),
+            "Windows 10 Home 22H2 (build 19045)"
+        );
     }
 }

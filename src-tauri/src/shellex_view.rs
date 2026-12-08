@@ -106,12 +106,7 @@ pub(crate) fn primary_extension_type(types: &[ShellExType]) -> ShellExType {
         .copied()
         .filter(|t| *t != ShellExType::Approved && *t != ShellExType::Other)
         .min()
-        .or_else(|| {
-            types
-                .iter()
-                .copied()
-                .find(|t| *t != ShellExType::Approved)
-        })
+        .or_else(|| types.iter().copied().find(|t| *t != ShellExType::Approved))
         .unwrap_or(ShellExType::Approved)
 }
 
@@ -150,8 +145,7 @@ mod imp {
         "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved";
     const OVERLAYS_KEY: &str =
         "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellIconOverlayIdentifiers";
-    const PREVIEW_KEY: &str =
-        "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PreviewHandlers";
+    const PREVIEW_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PreviewHandlers";
     const BHO_KEY: &str =
         "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects";
     const EXEC_HOOKS_KEY: &str =
@@ -250,8 +244,9 @@ mod imp {
             "iconhandler" => ShellExType::IconHandler,
             "drophandler" => ShellExType::DropHandler,
             "datahandler" => ShellExType::DataHandler,
-            "{bb2e617c-0920-11d1-9a0b-00c04fc2d6c1}"
-            | "{e357fccd-a995-4576-b01f-234630154e96}" => ShellExType::Thumbnail,
+            "{bb2e617c-0920-11d1-9a0b-00c04fc2d6c1}" | "{e357fccd-a995-4576-b01f-234630154e96}" => {
+                ShellExType::Thumbnail
+            }
             "{8895b1c6-b41f-4c1c-a562-0d564250836f}" => ShellExType::Preview,
             "{00021500-0000-0000-c000-000000000046}" => ShellExType::InfoTip,
             _ => ShellExType::Other,
@@ -312,9 +307,13 @@ mod imp {
 
         // 1. Approved extensions (64-bit & 32-bit)
         for wow32 in [false, true] {
-            if let Ok(approved) = hklm.open_subkey_with_flags(APPROVED_KEY, KEY_READ | view_flag(wow32)) {
+            if let Ok(approved) =
+                hklm.open_subkey_with_flags(APPROVED_KEY, KEY_READ | view_flag(wow32))
+            {
                 let reg_path = if wow32 {
-                    format!("HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved")
+                    format!(
+                        "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved"
+                    )
                 } else {
                     format!("HKLM\\{APPROVED_KEY}")
                 };
@@ -338,7 +337,11 @@ mod imp {
 
         // 2. Software\Classes\<target>\shellex\<group>\<entry> in HKLM and HKCU
         for (is_user, root_key) in [(false, &hklm), (true, &hkcu)] {
-            let flags = if is_user { KEY_READ } else { KEY_READ | KEY_WOW64_64KEY };
+            let flags = if is_user {
+                KEY_READ
+            } else {
+                KEY_READ | KEY_WOW64_64KEY
+            };
             let prefix = if is_user { "HKCU" } else { "HKLM" };
             let Ok(classes) = root_key.open_subkey_with_flags("Software\\Classes", flags) else {
                 continue;
@@ -353,7 +356,8 @@ mod imp {
                 }
             }
             for target in targets {
-                let Ok(shellex) = classes.open_subkey_with_flags(format!("{target}\\shellex"), flags)
+                let Ok(shellex) =
+                    classes.open_subkey_with_flags(format!("{target}\\shellex"), flags)
                 else {
                     continue;
                 };
@@ -371,12 +375,15 @@ mod imp {
                                 kind,
                                 None,
                                 Some(target.clone()),
-                                Some(format!("{prefix}\\Software\\Classes\\{target}\\shellex\\{group}")),
+                                Some(format!(
+                                    "{prefix}\\Software\\Classes\\{target}\\shellex\\{group}"
+                                )),
                             );
                         }
                     }
                     for entry_name in group_key.enum_keys().flatten() {
-                        let Ok(entry_key) = group_key.open_subkey_with_flags(&entry_name, flags) else {
+                        let Ok(entry_key) = group_key.open_subkey_with_flags(&entry_name, flags)
+                        else {
                             continue;
                         };
                         let reg_path = format!(
@@ -414,7 +421,8 @@ mod imp {
             let mut names: Vec<String> = overlays.enum_keys().flatten().collect();
             names.sort();
             for (idx, name) in names.into_iter().enumerate() {
-                if let Ok(sub) = overlays.open_subkey_with_flags(&name, KEY_READ | KEY_WOW64_64KEY) {
+                if let Ok(sub) = overlays.open_subkey_with_flags(&name, KEY_READ | KEY_WOW64_64KEY)
+                {
                     if let Ok(val) = sub.get_value::<String, _>("") {
                         if let Some(clsid) = record_entry(
                             &mut map,
@@ -601,9 +609,7 @@ mod imp {
 
             let file_lower = filename.to_lowercase();
             let is_microsoft = company.to_ascii_lowercase().contains("microsoft")
-                || product_name
-                    .to_ascii_lowercase()
-                    .contains("microsoft")
+                || product_name.to_ascii_lowercase().contains("microsoft")
                 || (!file_lower.is_empty() && file_lower.starts_with(&system_root));
 
             items.push(ShellExItem {
