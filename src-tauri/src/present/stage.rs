@@ -324,21 +324,24 @@ fn palette_size(screen: &Screen) -> (i32, i32) {
 }
 
 fn build(app: &AppHandle, label: &str, script: &str) -> Result<WebviewWindow, String> {
-    tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-        .title("Present")
-        .inner_size(320.0, 120.0)
-        .decorations(false)
-        .shadow(false)
-        .skip_taskbar(true)
-        .resizable(false)
-        .focused(false)
-        .visible(false)
-        .always_on_top(true)
-        .transparent(true)
-        .disable_drag_drop_handler()
-        .initialization_script(script)
-        .build()
-        .map_err(|error| error.to_string())
+    crate::dev_webview(
+        tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+            .title("Present")
+            .inner_size(320.0, 120.0)
+            .decorations(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focused(false)
+            .visible(false)
+            .always_on_top(true)
+            .transparent(true)
+            .disable_drag_drop_handler()
+            .initialization_script(script),
+        label,
+    )
+    .build()
+    .map_err(|error| error.to_string())
 }
 
 fn place(window: &WebviewWindow, rect: ScreenBox) {

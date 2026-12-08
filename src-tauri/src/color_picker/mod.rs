@@ -356,16 +356,19 @@ fn ensure_editor(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         return Ok(window);
     }
-    tauri::WebviewWindowBuilder::new(
-        app,
+    crate::dev_webview(
+        tauri::WebviewWindowBuilder::new(
+            app,
+            WINDOW_LABEL,
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Color Picker")
+        .inner_size(760.0, 560.0)
+        .min_inner_size(560.0, 420.0)
+        .visible(false)
+        .initialization_script("window.__COLOR_PICKER__ = true"),
         WINDOW_LABEL,
-        tauri::WebviewUrl::App("index.html".into()),
     )
-    .title("Color Picker")
-    .inner_size(760.0, 560.0)
-    .min_inner_size(560.0, 420.0)
-    .visible(false)
-    .initialization_script("window.__COLOR_PICKER__ = true")
     .build()
     .map_err(|error| format!("Couldn't open the color editor: {error}"))
 }

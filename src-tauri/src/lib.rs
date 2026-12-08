@@ -1360,14 +1360,73 @@ async fn network_devices_flush_dns() -> Result<String, String> {
         .map_err(|error| error.to_string())?
 }
 
+/// A debug build and the installed app share one Windows mutex and one WebView2
+/// profile. Split those, and keep settings in the release folders.
+#[cfg(all(windows, debug_assertions))]
+fn separate_dev_instance(context: &mut tauri::Context<tauri::Wry>) {
+    use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
+    const RELEASE_ID: &str = "com.ce.desktop-tools";
+    let config = context.config_mut();
+    config.identifier = format!("{RELEASE_ID}.dev");
+    for window in &mut config.app.windows {
+        window.data_directory = Some(std::path::PathBuf::from("webview-dev"));
+        window.title = format!("{} (dev)", window.title);
+    }
+    let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    let (Some(roaming), Some(local)) = (roaming, local) else {
+        return;
+    };
+    config.app.app_directories_override =
+        Some(AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+            config: Some(roaming.join(RELEASE_ID)),
+            data: Some(roaming.join(RELEASE_ID)),
+            local_data: Some(local.join(RELEASE_ID)),
+            cache: None,
+            log: None,
+        }));
+}
+
+/// Windows created in code skip the config `dataDirectory`, so they would lock
+/// the installed app's local data folder. A debug build uses its own profile.
+pub(crate) fn dev_webview<'a, R, M>(
+    builder: tauri::WebviewWindowBuilder<'a, R, M>,
+    label: &str,
+) -> tauri::WebviewWindowBuilder<'a, R, M>
+where
+    R: tauri::Runtime,
+    M: Manager<R>,
+{
+    #[cfg(all(windows, debug_assertions))]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            return builder.data_directory(
+                std::path::PathBuf::from(local)
+                    .join(label)
+                    .join("webview-dev"),
+            );
+        }
+    }
+    let _ = label;
+    builder
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The Start menu shortcut has to exist before the process app id, or Windows drops toasts.
     clipboard::register_notifications();
     taskbar::set_process_app_id();
-    // Close hides the window and leaves this process in the tray. This has to
-    // be first so a later launch from the taskbar exits before it can add
-    // another tray icon.
+    #[cfg_attr(not(all(windows, debug_assertions)), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(all(windows, debug_assertions))]
+    separate_dev_instance(&mut context);
+    #[cfg(all(windows, debug_assertions))]
+    if let Ok(icon) = taskbar::window_icon() {
+        context.set_default_window_icon(Some(icon));
+    }
+    // Close hides the window and leaves this process in the tray. The
+    // single-instance plugin has to be registered first so a later launch
+    // from the taskbar exits before it can add another tray icon.
     tauri::Builder::default()
         // The terminal panel invokes `terminal_list` as soon as the window loads,
         // which can happen while `setup` is still running. Register this first.
@@ -1415,7 +1474,7 @@ pub fn run() {
             expansion.load_from_settings();
             app.manage(expansion);
 
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            let icon = taskbar::window_icon()?;
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(icon)?;
             }
@@ -1792,7 +1851,7 @@ pub fn run() {
             dev_feedback_probe,
             dev_feedback_push
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {

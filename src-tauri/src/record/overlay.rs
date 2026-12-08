@@ -265,21 +265,24 @@ fn open_page(app: &AppHandle, label: &str, flag: &str) -> Result<(), String> {
     } else {
         format!("window.{flag} = true")
     };
-    let window = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-        .title(format!("Record {label}"))
-        .inner_size(320.0, 120.0)
-        .decorations(false)
-        .shadow(false)
-        .skip_taskbar(true)
-        .resizable(false)
-        .focused(false)
-        .visible(false)
-        .always_on_top(true)
-        .transparent(true)
-        .disable_drag_drop_handler()
-        .initialization_script(script)
-        .build()
-        .map_err(|error| error.to_string())?;
+    let window = crate::dev_webview(
+        tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+            .title(format!("Record {label}"))
+            .inner_size(320.0, 120.0)
+            .decorations(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focused(false)
+            .visible(false)
+            .always_on_top(true)
+            .transparent(true)
+            .disable_drag_drop_handler()
+            .initialization_script(script),
+        label,
+    )
+    .build()
+    .map_err(|error| error.to_string())?;
     if label == CAMERA {
         allow_camera(&window);
     }

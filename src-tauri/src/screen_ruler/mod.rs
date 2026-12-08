@@ -204,22 +204,25 @@ fn ensure_bar(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         return Ok(window);
     }
-    tauri::WebviewWindowBuilder::new(
-        app,
+    crate::dev_webview(
+        tauri::WebviewWindowBuilder::new(
+            app,
+            WINDOW_LABEL,
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Screen Ruler")
+        .inner_size(BAR_WIDTH, BAR_HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .resizable(false)
+        .shadow(false)
+        .initialization_script("window.__SCREEN_RULER__ = true"),
         WINDOW_LABEL,
-        tauri::WebviewUrl::App("index.html".into()),
     )
-    .title("Screen Ruler")
-    .inner_size(BAR_WIDTH, BAR_HEIGHT)
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .visible(false)
-    .focused(false)
-    .resizable(false)
-    .shadow(false)
-    .initialization_script("window.__SCREEN_RULER__ = true")
     .build()
     .map_err(|error| format!("Couldn't open the Screen Ruler bar: {error}"))
 }

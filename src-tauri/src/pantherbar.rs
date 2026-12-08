@@ -1520,22 +1520,25 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window("pantherbar").is_some() {
         return Ok(());
     }
-    let window = tauri::WebviewWindowBuilder::new(
-        app,
+    let window = crate::dev_webview(
+        tauri::WebviewWindowBuilder::new(
+            app,
+            "pantherbar",
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Pantherbar")
+        .inner_size(320.0, 40.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .resizable(false)
+        .shadow(false)
+        .initialization_script("window.__PANTHERBAR__ = true"),
         "pantherbar",
-        tauri::WebviewUrl::App("index.html".into()),
     )
-    .title("Pantherbar")
-    .inner_size(320.0, 40.0)
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .visible(false)
-    .focused(false)
-    .resizable(false)
-    .shadow(false)
-    .initialization_script("window.__PANTHERBAR__ = true")
     .build()
     .map_err(|error| format!("Couldn't open the Pantherbar window: {error}"))?;
     let _ = window.set_focusable(false);

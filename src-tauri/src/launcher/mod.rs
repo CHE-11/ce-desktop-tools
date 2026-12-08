@@ -760,22 +760,25 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(WINDOW_LABEL).is_some() {
         return Ok(());
     }
-    tauri::WebviewWindowBuilder::new(
-        app,
+    crate::dev_webview(
+        tauri::WebviewWindowBuilder::new(
+            app,
+            WINDOW_LABEL,
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Launcher")
+        .inner_size(WIDTH, HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .resizable(false)
+        .shadow(false)
+        .initialization_script("window.__LAUNCHER__ = true"),
         WINDOW_LABEL,
-        tauri::WebviewUrl::App("index.html".into()),
     )
-    .title("Launcher")
-    .inner_size(WIDTH, HEIGHT)
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .visible(false)
-    .focused(false)
-    .resizable(false)
-    .shadow(false)
-    .initialization_script("window.__LAUNCHER__ = true")
     .build()
     .map_err(|error| format!("Couldn't open the launcher window: {error}"))?;
     Ok(())

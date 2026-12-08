@@ -20,7 +20,7 @@ fn logical_size(mode: &str) -> (f64, f64) {
 
 pub fn open(app: &AppHandle) -> Result<(), String> {
     close(app);
-    let window =
+    let window = crate::dev_webview(
         tauri::WebviewWindowBuilder::new(app, CONTROLS, WebviewUrl::App("index.html".into()))
             .title("Recorder - Steps")
             .inner_size(440.0, 56.0)
@@ -33,9 +33,11 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
             .always_on_top(true)
             .transparent(true)
             .disable_drag_drop_handler()
-            .initialization_script("window.__STEPS_CONTROLS__ = true")
-            .build()
-            .map_err(|error| error.to_string())?;
+            .initialization_script("window.__STEPS_CONTROLS__ = true"),
+        CONTROLS,
+    )
+    .build()
+    .map_err(|error| error.to_string())?;
     exclude(&window);
     place(&window, "pill");
     let _ = window.show();
