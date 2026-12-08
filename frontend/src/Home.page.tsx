@@ -88,7 +88,7 @@ const EMPTY_EXPANSION: ExpansionState = {
 
 export function HomePage() {
   const updates = useAppUpdate();
-  const [tool, setTool] = useState<ToolId>("terminal");
+  const [tool, setTool] = useState<ToolId>("home");
   const [expansion, setExpansion] = useState<ExpansionState>(EMPTY_EXPANSION);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -328,7 +328,21 @@ export function HomePage() {
       <div id="app-body" className="flex min-h-0 flex-1">
         <AppSidebar tool={tool} locked={expansion.locked} lockSeconds={expansion.lockSeconds} onSelect={setTool} />
         <main id="tool-panel" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {tool === "home" ? <HomeModules locked={expansion.locked} onSelect={setTool} /> : null}
+          {tool === "home" ? (
+            <HomeModules
+              locked={expansion.locked}
+              needsPin={expansion.needsPin}
+              busy={busy}
+              focusNonce={focusNonce}
+              settingsFolder={expansion.settingsFolder}
+              lockSeconds={expansion.lockSeconds}
+              onSelect={setTool}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onCreatePin={(pin) => submitPin(pin, true)}
+              onUnlock={(pin) => submitPin(pin, false)}
+              onLock={lock}
+            />
+          ) : null}
           {tool === "expansion" ? (
             <TextExpansion
               settingsFolder={expansion.settingsFolder}

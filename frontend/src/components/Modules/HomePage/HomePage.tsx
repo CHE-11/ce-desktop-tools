@@ -1,6 +1,8 @@
 import { Lock, Search, Unlock, X } from "lucide-react";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { Button } from "../../Button";
 import { cn } from "../../../lib/cn";
+import { messageOf } from "../../../lib/message";
 import { TOOL_ICONS } from "../../../lib/tool-icons";
 import { TOOLS, type ToolId } from "../../../lib/tools";
 
@@ -112,8 +114,191 @@ function matches(id: ModuleId, query: string) {
 
 type HomePageProps = {
   locked: boolean;
+  needsPin: boolean;
+  busy: boolean;
+  focusNonce: number;
+  settingsFolder: string;
+  lockSeconds: number | null;
   onSelect: (id: ToolId) => void;
+  onOpenSettings: () => void;
+  onCreatePin: (pin: string) => Promise<void>;
+  onUnlock: (pin: string) => Promise<void>;
+  onLock: () => void | Promise<void>;
 };
+
+type VaultSectionProps = Omit<HomePageProps, "onSelect">;
+
+function useLockMinutes(locked: boolean, lockSeconds: number | null) {
+  const [minutes, setMinutes] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (locked || lockSeconds == null) {
+      setMinutes(null);
+      return;
+    }
+    const endsAt = Date.now() + lockSeconds * 1000;
+    const tick = () => {
+      const left = endsAt - Date.now();
+      setMinutes(left <= 0 ? 1 : Math.ceil(left / 60_000));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [locked, lockSeconds]);
+
+  return minutes;
+}
+
+function VaultSection({
+  locked,
+  needsPin,
+  busy,
+  focusNonce,
+  settingsFolder,
+  lockSeconds,
+  onOpenSettings,
+  onCreatePin,
+  onUnlock,
+  onLock,
+}: VaultSectionProps) {
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const minutes = useLockMinutes(locked, lockSeconds);
+  const hasFolder = settingsFolder.length > 0;
+  const showPin = hasFolder && (locked || needsPin);
+
+  useEffect(() => {
+    setPin("");
+    setConfirm("");
+    setError(null);
+  }, [focusNonce, locked, needsPin]);
+
+  const submit = async () => {
+    if (pin.length < 4 || pin.length > 64 || /[\u0000-\u001f]/.test(pin)) {
+      setError("Use a PIN of 4 to 64 characters.");
+      return;
+    }
+    if (needsPin && pin !== confirm) {
+      setError("Those PINs do not match.");
+      return;
+    }
+    setError(null);
+    try {
+      if (needsPin) {
+        await onCreatePin(pin);
+      } else {
+        await onUnlock(pin);
+      }
+      setPin("");
+      setConfirm("");
+    } catch (caught) {
+      setError(messageOf(caught));
+    }
+  };
+
+  const title = !hasFolder ? "Settings folder needed" : needsPin ? "Create a vault PIN" : locked ? "Vault locked" : "Vault unlocked";
+  const copy = !hasFolder
+    ? "Choose a settings folder. The vault is saved there with your snippets and clipboard history."
+    : needsPin
+      ? "Choose a PIN of 4 to 64 characters. Text expansion and clipboard history use this same PIN."
+      : locked
+        ? "Enter the PIN to unlock snippets and clipboard history."
+        : minutes != null
+          ? `Snippets and clipboard history are available. The vault locks itself in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
+          : "Snippets and clipboard history are available. Lock the vault to hide them.";
+
+  return (
+    <section id="home-section-vault" aria-labelledby="home-section-vault-title">
+      <div id="home-section-vault-heading" className="mb-2 flex items-baseline gap-2">
+        <h2 id="home-section-vault-title" className="text-xs font-semibold tracking-wide text-zinc-300 uppercase">
+          Vault
+        </h2>
+        <p id="home-section-vault-summary" className="truncate text-xs text-zinc-500">
+          Lock or unlock snippets and clipboard history.
+        </p>
+      </div>
+      <div id="home-vault" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3">
+        <div id="home-vault-status" className="flex min-w-0 items-start gap-3">
+          <span
+            id="home-vault-icon-tile"
+            className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30 ring-inset"
+          >
+            {showPin || !hasFolder ? (
+              <Lock id="home-vault-icon" className="size-4.5" aria-hidden="true" />
+            ) : (
+              <Unlock id="home-vault-icon" className="size-4.5" aria-hidden="true" />
+            )}
+          </span>
+          <span id="home-vault-text" className="flex min-w-0 flex-col gap-1">
+            <span id="home-vault-title" className="text-sm font-medium text-zinc-100">
+              {title}
+            </span>
+            <span id="home-vault-copy" className="text-xs leading-5 text-zinc-400">
+              {copy}
+            </span>
+          </span>
+        </div>
+        {!hasFolder ? (
+          <Button id="home-vault-folder" variant="primary" size="sm" disabled={busy} onClick={onOpenSettings}>
+            <span id="home-vault-folder-label">Choose settings folder</span>
+          </Button>
+        ) : showPin ? (
+          <form
+            id="home-vault-form"
+            className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:min-w-72"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <div id="home-vault-fields" className="flex flex-wrap items-center gap-2">
+              <input
+                id="home-vault-pin"
+                value={pin}
+                onChange={(event) => setPin(event.target.value.slice(0, 64))}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                placeholder="PIN"
+                aria-label="PIN"
+                className="h-8 min-w-36 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm tracking-widest text-zinc-100 outline-none placeholder:tracking-normal placeholder:text-zinc-500 focus:border-sky-500 disabled:opacity-50"
+              />
+              {needsPin ? (
+                <input
+                  id="home-vault-pin-confirm"
+                  value={confirm}
+                  onChange={(event) => setConfirm(event.target.value.slice(0, 64))}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busy}
+                  placeholder="Confirm PIN"
+                  aria-label="Confirm PIN"
+                  className="h-8 min-w-36 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm tracking-widest text-zinc-100 outline-none placeholder:tracking-normal placeholder:text-zinc-500 focus:border-sky-500 disabled:opacity-50"
+                />
+              ) : null}
+              <Button id="home-vault-submit" variant="primary" size="sm" type="submit" disabled={busy}>
+                <span id="home-vault-submit-label">{busy ? "Checking…" : needsPin ? "Create PIN" : "Unlock"}</span>
+              </Button>
+            </div>
+            {error ? (
+              <p id="home-vault-error" className="text-xs text-red-400">
+                {error}
+              </p>
+            ) : null}
+          </form>
+        ) : (
+          <Button id="home-vault-lock" variant="outline" size="sm" disabled={busy} title="Lock the vault" onClick={() => void onLock()}>
+            <Lock id="home-vault-lock-icon" className="size-3.5" aria-hidden="true" />
+            <span id="home-vault-lock-label">{busy ? "Locking…" : "Lock"}</span>
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
 
 type ModuleCardProps = {
   id: ModuleId;
@@ -163,7 +348,19 @@ function ModuleCard({ id, accent, locked, onSelect }: ModuleCardProps) {
   );
 }
 
-export function HomePage({ locked, onSelect }: HomePageProps) {
+export function HomePage({
+  locked,
+  needsPin,
+  busy,
+  focusNonce,
+  settingsFolder,
+  lockSeconds,
+  onSelect,
+  onOpenSettings,
+  onCreatePin,
+  onUnlock,
+  onLock,
+}: HomePageProps) {
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
 
@@ -237,41 +434,55 @@ export function HomePage({ locked, onSelect }: HomePageProps) {
       </header>
 
       <div id="home-body" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {sections.length === 0 ? (
-          <div id="home-empty" className="flex flex-col items-center justify-center gap-1 py-16 text-center">
-            <p id="home-empty-title" className="text-sm text-zinc-300">
-              No tool matches "{query.trim()}".
-            </p>
-            <p id="home-empty-hint" className="text-xs text-zinc-500">
-              Try another word, or press Esc to clear the search.
-            </p>
-          </div>
-        ) : (
-          <div id="home-sections" className="flex flex-col gap-6">
-            {needle ? (
-              <p id="home-match-count" className="text-xs text-zinc-500">
-                {shown === 1 ? "1 tool matches. Enter opens it." : `${shown} tools match. Enter opens the first one.`}
+        <div id="home-sections" className="flex flex-col gap-6">
+          <VaultSection
+            locked={locked}
+            needsPin={needsPin}
+            busy={busy}
+            focusNonce={focusNonce}
+            settingsFolder={settingsFolder}
+            lockSeconds={lockSeconds}
+            onOpenSettings={onOpenSettings}
+            onCreatePin={onCreatePin}
+            onUnlock={onUnlock}
+            onLock={onLock}
+          />
+          {sections.length === 0 ? (
+            <div id="home-empty" className="flex flex-col items-center justify-center gap-1 py-16 text-center">
+              <p id="home-empty-title" className="text-sm text-zinc-300">
+                No tool matches "{query.trim()}".
               </p>
-            ) : null}
-            {sections.map((category) => (
-              <section id={`home-section-${category.id}`} key={category.id} aria-labelledby={`home-section-${category.id}-title`}>
-                <div id={`home-section-${category.id}-heading`} className="mb-2 flex items-baseline gap-2">
-                  <h2 id={`home-section-${category.id}-title`} className="text-xs font-semibold tracking-wide text-zinc-300 uppercase">
-                    {category.label}
-                  </h2>
-                  <p id={`home-section-${category.id}-summary`} className="truncate text-xs text-zinc-500">
-                    {category.summary}
-                  </p>
-                </div>
-                <ul id={`home-section-${category.id}-grid`} className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
-                  {category.modules.map((id) => (
-                    <ModuleCard key={id} id={id} accent={category.accent} locked={locked} onSelect={onSelect} />
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
+              <p id="home-empty-hint" className="text-xs text-zinc-500">
+                Try another word, or press Esc to clear the search.
+              </p>
+            </div>
+          ) : (
+            <>
+              {needle ? (
+                <p id="home-match-count" className="text-xs text-zinc-500">
+                  {shown === 1 ? "1 tool matches. Enter opens it." : `${shown} tools match. Enter opens the first one.`}
+                </p>
+              ) : null}
+              {sections.map((category) => (
+                <section id={`home-section-${category.id}`} key={category.id} aria-labelledby={`home-section-${category.id}-title`}>
+                  <div id={`home-section-${category.id}-heading`} className="mb-2 flex items-baseline gap-2">
+                    <h2 id={`home-section-${category.id}-title`} className="text-xs font-semibold tracking-wide text-zinc-300 uppercase">
+                      {category.label}
+                    </h2>
+                    <p id={`home-section-${category.id}-summary`} className="truncate text-xs text-zinc-500">
+                      {category.summary}
+                    </p>
+                  </div>
+                  <ul id={`home-section-${category.id}-grid`} className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
+                    {category.modules.map((id) => (
+                      <ModuleCard key={id} id={id} accent={category.accent} locked={locked} onSelect={onSelect} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
