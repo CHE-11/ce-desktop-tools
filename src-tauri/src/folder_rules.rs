@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -493,7 +494,53 @@ impl FolderRules {
             log.push_front(record.clone());
             log.truncate(LOG_LIMIT);
         }
-        let _ = self.inner.app.emit("folder-rules-activity", record);
+        let _ = self.inner.app.emit("folder-rules-activity", record.clone());
+        notify_action(&record);
+    }
+}
+
+/// One Windows toast per file a rule actually moved, copied, renamed, or recycled.
+/// Skips and previews stay in the activity log only. The panel is not always open.
+fn notify_action(record: &ActivityEntry) {
+    if record.outcome != "done" {
+        return;
+    }
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let group = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
+    let title = if record.rule.trim().is_empty() {
+        "Folder rules".to_string()
+    } else {
+        record.rule.clone()
+    };
+    crate::clipboard::notify("folder-rules", &group, &title, &action_notice(record));
+}
+
+fn action_notice(record: &ActivityEntry) -> String {
+    let file = one_line(&record.file, 80);
+    let detail = record.detail.trim();
+    if record.to.is_empty() {
+        return if detail.is_empty() {
+            file
+        } else {
+            format!("{file} — {detail}")
+        };
+    }
+    let to = one_line(&record.to, 120);
+    if detail.is_empty() {
+        format!("{file} → {to}")
+    } else {
+        format!("{file} — {detail} → {to}")
+    }
+}
+
+fn one_line(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = flat.chars();
+    let short: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        format!("{short}…")
+    } else {
+        short
     }
 }
 
@@ -1143,8 +1190,8 @@ fn prepare(file: RulesFile) -> Result<RulesFile, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Rule, RuleMatch, RuleStep, RulesFile, WatchedFolder, apply_chain, matches, normalize,
-        numbered, prepare, rename_to, wildcard,
+        Rule, RuleMatch, RuleStep, RulesFile, WatchedFolder, action_notice, apply_chain, entry,
+        matches, normalize, numbered, prepare, rename_to, wildcard,
     };
     use std::path::Path;
     use std::time::{Duration, SystemTime};
@@ -1241,6 +1288,36 @@ mod tests {
         std::fs::write(directory.join("photo (1).jpg"), b"x").unwrap();
         assert_eq!(numbered(&path), directory.join("photo (2).jpg"));
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_finished_action_names_the_file_and_where_it_went() {
+        let moved = entry(
+            "C:\\Downloads",
+            "scan.pdf",
+            "PDFs",
+            "move",
+            "done",
+            "D:\\Archive\\scan.pdf",
+            "Moved",
+        );
+        assert_eq!(
+            action_notice(&moved),
+            "scan.pdf — Moved → D:\\Archive\\scan.pdf"
+        );
+        let recycled = entry(
+            "C:\\Downloads",
+            "scan.pdf",
+            "PDFs",
+            "recycle",
+            "done",
+            "",
+            "Sent to the Recycle Bin",
+        );
+        assert_eq!(
+            action_notice(&recycled),
+            "scan.pdf — Sent to the Recycle Bin"
+        );
     }
 
     #[test]

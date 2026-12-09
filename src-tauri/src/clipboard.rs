@@ -655,17 +655,31 @@ fn apply_rules(cleaner: &ClipCleanerFile, text: &str, max_chars: usize) -> Clean
 }
 
 fn notify_cleaned(before: &str, after: &str) {
-    let body = clean_notice(before, after);
+    notify(
+        "clip-cleaner",
+        "",
+        "Clipboard cleaned",
+        &clean_notice(before, after),
+    );
+}
+
+/// Shows a Windows toast. `tag` replaces an older toast with the same tag and
+/// group; a different group stacks. Both are length-limited by Windows.
+pub fn notify(tag: &str, group: &str, title: &str, body: &str) {
     #[cfg(windows)]
     {
+        let tag = tag.chars().take(16).collect::<String>();
+        let group = group.chars().take(64).collect::<String>();
+        let title = title.to_string();
+        let body = body.to_string();
         std::thread::Builder::new()
-            .name("clip-cleaner-toast".into())
-            .spawn(move || show_toast("Clipboard cleaned", &body))
+            .name("windows-toast".into())
+            .spawn(move || show_toast(&tag, &group, &title, &body))
             .ok();
     }
     #[cfg(not(windows))]
     {
-        let _ = body;
+        let _ = (tag, group, title, body);
     }
 }
 
@@ -708,23 +722,25 @@ pub fn register_notifications() {
 }
 
 #[cfg(windows)]
-fn show_toast(title: &str, body: &str) {
+fn show_toast(tag: &str, group: &str, title: &str, body: &str) {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
     // A single-threaded apartment with no message pump accepts the toast and then drops it.
     let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let fresh = hr.is_ok();
     ensure_toast_shortcut();
-    let shown = toast_with(Some("com.ce.desktop-tools"), title, body)
-        .or_else(|_| toast_with(None, title, body))
+    let shown = toast_with(Some("com.ce.desktop-tools"), tag, group, title, body)
+        .or_else(|_| toast_with(None, tag, group, title, body))
         .or_else(|_| {
             toast_with(
                 Some("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"),
+                tag,
+                group,
                 title,
                 body,
             )
         });
     if let Err(error) = shown {
-        eprintln!("ce-desktop-tools could not show a clipboard notice: {error}");
+        eprintln!("ce-desktop-tools could not show a notice: {error}");
     }
     if fresh {
         unsafe { CoUninitialize() };
@@ -732,7 +748,13 @@ fn show_toast(title: &str, body: &str) {
 }
 
 #[cfg(windows)]
-fn toast_with(app_id: Option<&str>, title: &str, body: &str) -> windows::core::Result<()> {
+fn toast_with(
+    app_id: Option<&str>,
+    tag: &str,
+    group: &str,
+    title: &str,
+    body: &str,
+) -> windows::core::Result<()> {
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
     use windows::core::HSTRING;
@@ -745,7 +767,12 @@ fn toast_with(app_id: Option<&str>, title: &str, body: &str) -> windows::core::R
     );
     xml.LoadXml(&HSTRING::from(markup))?;
     let toast = ToastNotification::CreateToastNotification(&xml)?;
-    let _ = toast.SetTag(&HSTRING::from("clip-cleaner"));
+    if !tag.is_empty() {
+        let _ = toast.SetTag(&HSTRING::from(tag));
+    }
+    if !group.is_empty() {
+        let _ = toast.SetGroup(&HSTRING::from(group));
+    }
     let notifier = match app_id {
         Some(app_id) => {
             ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?
