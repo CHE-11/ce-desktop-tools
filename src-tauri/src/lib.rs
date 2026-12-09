@@ -405,6 +405,21 @@ async fn file_tools_read(path: String) -> Result<tauri::ipc::Response, String> {
 }
 
 #[tauri::command]
+async fn file_tools_clipboard_paths() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(file_tools::clipboard_paths)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn file_tools_clipboard_png() -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(file_tools::clipboard_png)
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 fn reveal_path(path: String) -> Result<(), String> {
     let path = path.trim();
     if path.is_empty() {
@@ -1593,6 +1608,8 @@ pub fn run() {
             app_executable,
             file_tools_expand,
             file_tools_read,
+            file_tools_clipboard_paths,
+            file_tools_clipboard_png,
             reveal_path,
             open_url,
             megaclip_state,

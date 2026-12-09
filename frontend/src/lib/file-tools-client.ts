@@ -12,6 +12,18 @@ export function expandDroppedPaths(paths: string[]) {
   return invoke<FileToolsEntry[]>("file_tools_expand", { paths });
 }
 
+export function clipboardFilePaths() {
+  return invoke<string[]>("file_tools_clipboard_paths");
+}
+
+export async function clipboardPng() {
+  const bytes = await invoke<ArrayBuffer | number[]>("file_tools_clipboard_png");
+  if (bytes instanceof ArrayBuffer) {
+    return bytes;
+  }
+  return new Uint8Array(bytes).buffer;
+}
+
 export async function readDroppedFiles(entries: FileToolsEntry[]) {
   const files: DroppedFile[] = new Array(entries.length);
   let next = 0;

@@ -12,6 +12,10 @@
   let host = null;
   let active = null;
   let stamp = 1;
+  let pasteZone = null;
+  let pointedZone = null;
+  let lastPoint = null;
+  let pasteTimer = 0;
   const byFile = new WeakMap();
   const empty = new DataTransfer();
   const originalEntry = DataTransferItem.prototype.webkitGetAsEntry;
@@ -58,8 +62,115 @@
     }
     if (point.phase === "drop") {
       deliver(point.x, point.y, point.files);
+      return;
+    }
+    if (point.phase === "paste") {
+      deliverPaste(point.files);
     }
   });
+
+  document.addEventListener("pointerdown", trackPointer, true);
+  document.addEventListener("pointerover", trackPointer, true);
+  document.addEventListener("keydown", onPasteKey, true);
+  document.addEventListener("paste", onPaste, true);
+
+  function trackPointer(event) {
+    lastPoint = { x: event.clientX, y: event.clientY };
+    const zone = zoneElement(event.target);
+    if (zone) {
+      pointedZone = zone;
+    }
+  }
+
+  function onPasteKey(event) {
+    if (event.repeat || !isPasteChord(event) || isTypingTarget(event.target)) {
+      return;
+    }
+    const target = event.target;
+    window.clearTimeout(pasteTimer);
+    pasteTimer = window.setTimeout(() => {
+      pasteTimer = 0;
+      askParent(target);
+    }, 60);
+  }
+
+  function onPaste(event) {
+    window.clearTimeout(pasteTimer);
+    pasteTimer = 0;
+    if (isTypingTarget(event.target) || browserHasFiles(event.clipboardData)) {
+      return;
+    }
+    const zone = resolveZone(event.target);
+    if (!zone) {
+      return;
+    }
+    event.preventDefault();
+    askParent(event.target);
+  }
+
+  function isPasteChord(event) {
+    const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+    if (key === "insert") {
+      return event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+    }
+    return key === "v" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+  }
+
+  function isTypingTarget(node) {
+    const el = node instanceof HTMLElement ? node : node instanceof Node ? node.parentElement : null;
+    if (!el) {
+      return false;
+    }
+    return el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
+  }
+
+  function browserHasFiles(data) {
+    if (!data) {
+      return false;
+    }
+    if (data.files && data.files.length > 0) {
+      return true;
+    }
+    if (!data.items) {
+      return false;
+    }
+    for (const item of data.items) {
+      if (item.kind === "file") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function askParent(target) {
+    const zone = resolveZone(target);
+    if (!zone) {
+      return;
+    }
+    pasteZone = zone;
+    window.parent.postMessage({ type: messageType, phase: "paste" }, parentOrigin === "*" ? "*" : parentOrigin);
+  }
+
+  function resolveZone(target) {
+    return (
+      zoneElement(target) ||
+      zoneElement(document.activeElement) ||
+      (pointedZone && pointedZone.isConnected ? pointedZone : null) ||
+      zoneElement(lastPoint ? document.elementFromPoint(lastPoint.x, lastPoint.y) : null)
+    );
+  }
+
+  function zoneElement(node) {
+    let el = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
+    while (el) {
+      const props = reactProps(el);
+      if (props && typeof props.onDrop === "function") {
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
 
   function hover(x, y) {
     const next = findHost(x, y);
@@ -92,17 +203,32 @@
       reply(false, "Drop the files on a tool.");
       return;
     }
+    give(next.props, files, "No files were found in that drop.", "That drop could not be opened.");
+  }
+
+  function deliverPaste(files) {
+    const el = pasteZone && pasteZone.isConnected ? pasteZone : resolveZone(document.activeElement);
+    pasteZone = null;
+    const props = el ? reactProps(el) : null;
+    if (!props || typeof props.onDrop !== "function") {
+      reply(false, "Paste onto a tool.");
+      return;
+    }
+    give(props, files, "No files were found in that paste.", "That paste could not be opened.");
+  }
+
+  function give(props, files, emptyMessage, errorMessage) {
     const built = buildTransfer(files);
     if (!built) {
-      reply(false, "No files were found in that drop.");
+      reply(false, emptyMessage);
       return;
     }
     active = built.keys;
     try {
-      call(next.props, "onDrop", built.transfer);
+      call(props, "onDrop", built.transfer);
       reply(true);
     } catch (error) {
-      reply(false, error instanceof Error ? error.message : "That drop could not be opened.");
+      reply(false, error instanceof Error ? error.message : errorMessage);
     } finally {
       active = null;
     }

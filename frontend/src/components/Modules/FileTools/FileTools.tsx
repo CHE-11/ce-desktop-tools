@@ -1,6 +1,12 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState } from "react";
-import { expandDroppedPaths, readDroppedFiles } from "../../../lib/file-tools-client";
+import {
+  clipboardFilePaths,
+  clipboardPng,
+  expandDroppedPaths,
+  readDroppedFiles,
+  type DroppedFile,
+} from "../../../lib/file-tools-client";
 import { cn } from "../../../lib/cn";
 import { messageOf } from "../../../lib/message";
 
@@ -30,6 +36,10 @@ export function FileTools() {
       }
       if (event.data.type === RESULT_MESSAGE) {
         resultRef.current?.(event.data.ok === true, typeof event.data.message === "string" ? event.data.message : "");
+        return;
+      }
+      if (event.data.type === DROP_MESSAGE && event.data.phase === "paste") {
+        void pasteFromClipboard();
       }
     };
     window.addEventListener("message", onMessage);
@@ -84,6 +94,21 @@ export function FileTools() {
         };
       });
 
+    const publish = async (payload: object, files: DroppedFile[], request: number, failure: string) => {
+      const posted = post(
+        payload,
+        files.map((file) => file.buffer),
+      );
+      if (!posted) {
+        throw new Error("File Tools is still loading. Try again in a moment.");
+      }
+      const result = await waitForResult();
+      if (request !== requestRef.current) {
+        return;
+      }
+      setStatus(result.ok ? null : { tone: "error", text: result.message || failure });
+    };
+
     const deliver = async (point: { x: number; y: number }, paths: string[], request: number) => {
       try {
         if (!readyRef.current) {
@@ -97,18 +122,69 @@ export function FileTools() {
         if (request !== requestRef.current) {
           return;
         }
-        const posted = post(
+        await publish(
           { type: DROP_MESSAGE, phase: "drop", x: point.x, y: point.y, files },
-          files.map((file) => file.buffer),
+          files,
+          request,
+          "That drop could not be opened.",
         );
-        if (!posted) {
-          throw new Error("File Tools is still loading. Drop the files again in a moment.");
+      } catch (caught) {
+        if (request === requestRef.current) {
+          setStatus({ tone: "error", text: messageOf(caught) });
         }
-        const result = await waitForResult();
+      }
+    };
+
+    const pasteFromClipboard = async () => {
+      let paths: string[];
+      try {
+        paths = await clipboardFilePaths();
+      } catch (caught) {
+        setStatus({ tone: "error", text: messageOf(caught) });
+        return;
+      }
+      let png: ArrayBuffer | null = null;
+      if (paths.length === 0) {
+        try {
+          const bytes = await clipboardPng();
+          if (bytes.byteLength > 0) {
+            png = bytes;
+          }
+        } catch (caught) {
+          setStatus({ tone: "error", text: messageOf(caught) });
+          return;
+        }
+      }
+      if (paths.length === 0 && !png) {
+        return;
+      }
+      const request = ++requestRef.current;
+      setStatus({ tone: "busy", text: "Reading pasted files…" });
+      try {
+        if (!readyRef.current) {
+          throw new Error("File Tools is still loading. Paste the files again in a moment.");
+        }
+        let files: DroppedFile[];
+        if (png) {
+          files = [
+            {
+              name: "pasted-file.png",
+              relativePath: "pasted-file.png",
+              type: "image/png",
+              buffer: png,
+            },
+          ];
+        } else {
+          const entries = await expandDroppedPaths(paths);
+          if (request !== requestRef.current) {
+            return;
+          }
+          files = await readDroppedFiles(entries);
+        }
         if (request !== requestRef.current) {
           return;
         }
-        setStatus(result.ok ? null : { tone: "error", text: result.message || "That drop could not be opened." });
+        await publish({ type: DROP_MESSAGE, phase: "paste", files }, files, request, "That paste could not be opened.");
       } catch (caught) {
         if (request === requestRef.current) {
           setStatus({ tone: "error", text: messageOf(caught) });
