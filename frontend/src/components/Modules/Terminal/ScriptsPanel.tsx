@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { TerminalScript, TerminalScriptExtension } from "../../../../../types/app";
 import { cn } from "../../../lib/cn";
 import { Button } from "../../Button";
+import { ScriptEditor } from "./ScriptEditor";
 
 const SCRIPTS_WIDTH_KEY = "ce-desktop-tools.terminal.scripts-width";
 const DEFAULT_WIDTH = 288;
@@ -346,14 +347,13 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
                   }}
                 />
               </div>
-              <textarea
+              <ScriptEditor
                 id="terminal-scripts-body"
-                className="min-h-0 flex-1 resize-none rounded-md border border-zinc-700 bg-zinc-950 p-2 font-mono text-xs leading-relaxed text-zinc-100 outline-none focus:border-sky-500"
-                placeholder={extension === "ps1" ? "PowerShell…" : "Command Prompt…"}
-                spellCheck={false}
                 value={body}
-                onChange={(event) => {
-                  setBody(event.target.value);
+                extension={extension}
+                placeholder={extension === "ps1" ? "PowerShell…" : "Command Prompt…"}
+                onChange={(value) => {
+                  setBody(value);
                   setDirty(true);
                 }}
               />
