@@ -153,7 +153,7 @@ const ROW_ISSUE_META: Record<RowIssue, { label: string; className: string; title
   duplicate: {
     label: "Duplicate",
     className: "bg-amber-500/15 text-amber-300",
-    title: "Resolves to the same path as an earlier row.",
+    title: "Resolves to the same path as another row.",
   },
   empty: {
     label: "Empty",
@@ -373,6 +373,23 @@ export function EnvEditor() {
     return draft.listMode ? draft.listRows.join(";") : draft.rawValue;
   }, [draft]);
 
+  const draftDirty = useMemo(() => {
+    if (!draft) {
+      return false;
+    }
+    if (draft.isNew) {
+      return draft.name.trim() !== "";
+    }
+    if (!selectedEntry) {
+      return true;
+    }
+    return (
+      draft.name.trim() !== selectedEntry.name ||
+      draft.kind !== selectedEntry.kind ||
+      draftValue !== selectedEntry.rawValue
+    );
+  }, [draft, draftValue, selectedEntry]);
+
   const draftShouldSuggestExpand = useMemo(
     () => draft !== null && draft.kind === "string" && containsEnvToken(draftValue),
     [draft, draftValue],
@@ -382,10 +399,17 @@ export function EnvEditor() {
     if (!draft?.listMode) {
       return [];
     }
-    const seen = new Set<string>();
+    const expandedRows = draft.listRows.map((row) => expandPreview(row));
+    const keyCounts = new Map<string, number>();
+    for (const expanded of expandedRows) {
+      const key = normalizePathKey(expanded);
+      if (key) {
+        keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+      }
+    }
     return draft.listRows.map((row, index) => {
       const trimmed = row.trim();
-      const expanded = expandPreview(row);
+      const expanded = expandedRows[index];
       const issues: RowIssue[] = [];
       const diag = trimmed ? selectedEntry?.items.find((item) => item.raw === trimmed) : undefined;
       if (!trimmed) {
@@ -394,11 +418,8 @@ export function EnvEditor() {
         if (diag?.exists === false) {
           issues.push("missing");
         }
-        const key = normalizePathKey(expanded);
-        if (key && seen.has(key)) {
+        if ((keyCounts.get(normalizePathKey(expanded)) ?? 0) > 1) {
           issues.push("duplicate");
-        } else if (key) {
-          seen.add(key);
         }
         if (containsEnvToken(expanded)) {
           issues.push("unresolvedVar");
@@ -1697,7 +1718,19 @@ export function EnvEditor() {
                     {armed === `del-${draft.scope}-${draft.originalName}` ? "Confirm Delete" : "Delete"}
                   </Button>
                 ) : null}
-                <Button id="env-drawer-save" variant="primary" size="sm" disabled={saving} onClick={() => void saveDraft()}>
+                {draftDirty && !saving ? (
+                  <span id="env-drawer-unsaved" className="text-xs text-amber-300">
+                    Unsaved changes
+                  </span>
+                ) : null}
+                <Button
+                  id="env-drawer-save"
+                  variant="primary"
+                  size="sm"
+                  disabled={saving || !draftDirty}
+                  title={draftDirty ? undefined : "No changes to save"}
+                  onClick={() => void saveDraft()}
+                >
                   {saving ? "Saving..." : "Save"}
                 </Button>
                 <Button id="env-drawer-close" variant="ghost" size="sm" onClick={() => setDraft(null)} title="Close editor">
