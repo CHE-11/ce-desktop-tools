@@ -1,3 +1,4 @@
+mod ai_usage;
 mod always_on_top;
 mod app_calls;
 mod app_settings;
@@ -1491,6 +1492,7 @@ pub fn run() {
         // The terminal panel invokes `terminal_list` as soon as the window loads,
         // which can happen while `setup` is still running. Register this first.
         .manage(terminal::Terminals::default())
+        .manage(ai_usage::AiUsage::default())
         // Tao registers for raw input while a window is focused, and that
         // registration stops Windows low-level hotkeys from receiving keys in
         // this window. Filtering device events removes that registration.
@@ -1788,6 +1790,11 @@ pub fn run() {
             deep_search::deep_search_open,
             deep_search::deep_search_settings,
             deep_search::deep_search_settings_save,
+            ai_usage::ai_usage_snapshot,
+            ai_usage::ai_usage_refresh_limits,
+            ai_usage::ai_usage_settings,
+            ai_usage::ai_usage_settings_save,
+            ai_usage::ai_usage_open_folder,
             deep_search::deep_search_check_ignore,
             storage::commands::storage_drives,
             storage::commands::storage_is_admin,

@@ -44,6 +44,11 @@ const MODULE_GROUPS: readonly ModuleGroup[] = [
     label: "Screen & capture",
     modules: ["always-on-top", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
   },
+  {
+    id: "ai",
+    label: "AI",
+    modules: ["ai-usage"],
+  },
 ];
 
 const NESTED_UNDER_EXPANSION = new Set<ModuleId>(["misspell", "date", "ascii"]);

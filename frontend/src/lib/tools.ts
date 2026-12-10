@@ -39,6 +39,7 @@ export const TOOLS = [
   { id: "shellex-view", label: "ShellExViewer", lockable: false },
   { id: "symlink-creator", label: "Symlink Creator", lockable: false },
   { id: "env-editor", label: "Environment Editor", lockable: false },
+  { id: "ai-usage", label: "AI Usage", lockable: false },
 ] as const;
 
 export type ToolId = (typeof TOOLS)[number]["id"];

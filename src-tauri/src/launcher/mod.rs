@@ -159,6 +159,11 @@ const TOOLS: &[Entry] = &[
         keywords: "task manager kill port lock",
     },
     Entry {
+        id: "ai-usage",
+        title: "AI Usage",
+        keywords: "tokens cost limits quota claude codex cursor copilot gemini",
+    },
+    Entry {
         id: "sound-mixer",
         title: "Sound Mixer",
         keywords: "volume mixer audio sound devices mute",

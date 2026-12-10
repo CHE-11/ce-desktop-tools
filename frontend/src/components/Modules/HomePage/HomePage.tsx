@@ -59,6 +59,13 @@ const CATEGORIES: readonly Category[] = [
     accent: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
     modules: ["always-on-top", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
   },
+  {
+    id: "ai",
+    label: "AI",
+    summary: "Token usage, costs, and plan limits for your AI coding tools.",
+    accent: "bg-fuchsia-500/15 text-fuchsia-300 ring-fuchsia-500/30",
+    modules: ["ai-usage"],
+  },
 ];
 
 const DESCRIPTIONS: Record<ModuleId, string> = {
@@ -101,6 +108,7 @@ const DESCRIPTIONS: Record<ModuleId, string> = {
   "shellex-view": "Inspect COM Shell Extensions (context menus, icon overlays, previews) and block buggy DLLs.",
   "symlink-creator": "Create symbolic links, directory junctions, and hard links, and inspect or clean up existing links.",
   "env-editor": "Edit System and User environment variables, reorder and clean PATH entries, and locate commands via where.",
+  "ai-usage": "Tokens, estimated cost, sessions, and plan limits for Claude Code, Codex, Cursor, Copilot, Gemini, OpenCode, and Grok.",
 };
 
 const TOOL_BY_ID = new Map(TOOLS.map((entry) => [entry.id, entry]));

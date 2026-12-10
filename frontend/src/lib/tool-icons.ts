@@ -14,6 +14,7 @@ import {
   FolderSearch,
   FolderSync,
   Footprints,
+  Gauge,
   Globe,
   HardDrive,
   House,
@@ -84,4 +85,5 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   "shellex-view": Puzzle,
   "symlink-creator": Link2,
   "env-editor": Variable,
+  "ai-usage": Gauge,
 };

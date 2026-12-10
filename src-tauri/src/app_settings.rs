@@ -228,6 +228,8 @@ struct PortableFile {
     steps: crate::steps::StepsFile,
     #[serde(default)]
     screen_dimmer: crate::screen_dimmer::ScreenDimmerFile,
+    #[serde(default)]
+    ai_usage: crate::ai_usage::AiUsageFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -338,6 +340,7 @@ impl Default for PortableFile {
             mega_clip: crate::megaclip::MegaClipFile::default(),
             steps: crate::steps::StepsFile::default(),
             screen_dimmer: crate::screen_dimmer::ScreenDimmerFile::default(),
+            ai_usage: crate::ai_usage::AiUsageFile::default(),
         }
     }
 }
@@ -714,6 +717,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("screenDimmer")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        ai_usage: settings
+            .get("aiUsage")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -751,6 +758,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("megaClip", json!(file.mega_clip));
     store.set("steps", json!(file.steps));
     store.set("screenDimmer", json!(file.screen_dimmer));
+    store.set("aiUsage", json!(file.ai_usage));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -952,6 +960,7 @@ impl PortableFile {
         self.mega_clip.normalize();
         self.steps.normalize();
         self.screen_dimmer.normalize();
+        self.ai_usage.normalize();
     }
 }
 
@@ -1164,6 +1173,24 @@ pub fn save_deep_search(
     next.normalize();
     let saved = next.clone();
     save_section(app, move |file| file.deep_search = next)?;
+    Ok(saved)
+}
+
+pub fn load_ai_usage(app: &AppHandle) -> Result<crate::ai_usage::AiUsageFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.ai_usage;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_ai_usage(
+    app: &AppHandle,
+    mut next: crate::ai_usage::AiUsageFile,
+) -> Result<crate::ai_usage::AiUsageFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.ai_usage = next)?;
     Ok(saved)
 }
 
@@ -1508,6 +1535,7 @@ mod tests {
             loaded.screen_dimmer,
             crate::screen_dimmer::ScreenDimmerFile::default()
         );
+        assert_eq!(loaded.ai_usage, crate::ai_usage::AiUsageFile::default());
         assert!(
             loaded
                 .color_picker
@@ -1551,6 +1579,9 @@ mod tests {
         next.screen_dimmer.enabled = true;
         next.screen_dimmer.master_brightness = 55;
         next.screen_dimmer.master_temperature = 3800;
+        next.ai_usage.live_limits = false;
+        next.ai_usage.refresh_minutes = 15;
+        next.ai_usage.hidden_tools = vec!["grok".into(), " grok ".into(), "copilot".into()];
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1609,6 +1640,13 @@ mod tests {
         assert!(saved.screen_dimmer.enabled);
         assert_eq!(saved.screen_dimmer.master_brightness, 55);
         assert_eq!(saved.screen_dimmer.master_temperature, 3800);
+        assert!(raw.contains("\"aiUsage\""));
+        assert!(!saved.ai_usage.live_limits);
+        assert_eq!(saved.ai_usage.refresh_minutes, 15);
+        assert_eq!(
+            saved.ai_usage.hidden_tools,
+            vec!["grok".to_string(), "copilot".to_string()]
+        );
         let again = saved.clone().normalize();
         assert_eq!(again, saved);
 
