@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import type { TerminalScriptExtension } from "../../../../../types/app";
 import { cn } from "../../../lib/cn";
 import { highlightScript, type ScriptTokenKind } from "./script-highlight";
@@ -18,15 +18,40 @@ const TOKEN_CLASS: Record<ScriptTokenKind, string> = {
   escape: "text-amber-200",
 };
 
-// Shared with the textarea so the caret stays on the colored glyphs.
-const LAYER =
-  "m-0 box-border overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words border-0 p-2 font-mono text-xs leading-relaxed outline-none [scrollbar-gutter:stable] [tab-size:4]";
+const PAD = "calc(var(--spacing) * 2)";
+const LAYER = "outline-none";
 
+// Inline on purpose. Unlayered `textarea { font: inherit }` and
+// `* { scrollbar-gutter: auto }` beat Tailwind, so the caret would sit on
+// different boxes than these glyphs. Both layers reserve one scrollbar gutter
+// so wrapped lines break at the same column.
 const EDITOR_STYLE: CSSProperties = {
+  boxSizing: "border-box",
+  margin: 0,
+  border: 0,
+  paddingTop: PAD,
+  paddingRight: PAD,
+  paddingBottom: PAD,
+  paddingLeft: PAD,
+  appearance: "none",
+  overflowX: "hidden",
+  overflowY: "auto",
+  scrollbarGutter: "stable",
   fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace',
+  fontSize: "0.75rem",
+  fontStyle: "normal",
+  fontWeight: 400,
+  lineHeight: "1.25rem",
+  letterSpacing: "0px",
+  wordSpacing: "0px",
+  fontKerning: "none",
   fontVariantLigatures: "none",
   fontFeatureSettings: '"liga" 0, "calt" 0',
+  textIndent: 0,
   tabSize: 4,
+  whiteSpace: "pre-wrap",
+  overflowWrap: "break-word",
+  wordBreak: "normal",
 };
 
 type Props = {
@@ -42,6 +67,20 @@ export function ScriptEditor({ id, value, extension, placeholder, onChange }: Pr
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const layerRef = useRef<HTMLPreElement>(null);
   const tokens = useMemo(() => highlightScript(value, extension), [value, extension]);
+  // Array children, plus a trailing newline. JSX indentation would be painted
+  // as script text, and pre-wrap drops one final newline that the textarea keeps.
+  const highlighted: ReactNode[] =
+    value.length === 0
+      ? [
+          <span id={`${id}-placeholder`} key="placeholder" className="text-zinc-500" children={placeholder} />,
+          "\n",
+        ]
+      : [
+          ...tokens.map((token, index) => (
+            <span id={`${id}-token-${index}`} key={index} className={TOKEN_CLASS[token.kind]} children={token.text} />
+          )),
+          "\n",
+        ];
 
   const syncScroll = useCallback(() => {
     const area = areaRef.current;
@@ -98,19 +137,8 @@ export function ScriptEditor({ id, value, extension, placeholder, onChange }: Pr
         aria-hidden="true"
         className={cn(LAYER, "pointer-events-none absolute inset-0 z-0 select-none bg-transparent text-zinc-100")}
         style={EDITOR_STYLE}
-      >
-        {value.length === 0 ? (
-          <span id={`${id}-placeholder`} className="text-zinc-500">
-            {placeholder}
-          </span>
-        ) : (
-          tokens.map((token, index) => (
-            <span id={`${id}-token-${index}`} key={index} className={TOKEN_CLASS[token.kind]}>
-              {token.text}
-            </span>
-          ))
-        )}
-      </pre>
+        children={highlighted}
+      />
     </div>
   );
 }

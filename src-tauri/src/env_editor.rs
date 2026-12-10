@@ -92,6 +92,9 @@ pub struct EnvSnapshot {
     pub issue_count: usize,
     pub system_registry_key: String,
     pub user_registry_key: String,
+    /// Fully expanded values keyed by lowercase name, including process-only variables
+    /// such as `APPDATA` and `USERPROFILE` that are not stored in either registry scope.
+    pub expansion_vars: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -766,6 +769,11 @@ mod imp {
             .filter(|entry| !entry.issues.is_empty())
             .count();
 
+        let expansion_vars = map
+            .iter()
+            .map(|(key, value)| (key.clone(), expand_tokens(value, &map).0))
+            .collect();
+
         Ok(EnvSnapshot {
             system,
             user,
@@ -774,6 +782,7 @@ mod imp {
             issue_count,
             system_registry_key: SYSTEM_REG_PATH.into(),
             user_registry_key: USER_REG_PATH.into(),
+            expansion_vars,
         })
     }
 

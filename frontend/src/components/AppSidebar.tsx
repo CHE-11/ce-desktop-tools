@@ -1,9 +1,10 @@
-import { Lock, Unlock } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Lock, PanelLeftClose, PanelLeftOpen, Unlock } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { cn } from "../lib/cn";
 import { useHiddenModules } from "../lib/hidden-modules";
 import { TOOL_ICONS } from "../lib/tool-icons";
 import { TOOLS, type ToolId } from "../lib/tools";
+import { useResizableWidth } from "../lib/use-resizable-width";
 import { CheckMegaRunning } from "./Actions/CheckMegaRunning";
 import { ColorPickerAction } from "./Actions/ColorPicker.action";
 import { RestartExplorer } from "./Actions/RestartExplorer.action";
@@ -26,10 +27,11 @@ function groupOpen(parent: ToolId, current: ToolId, hidden: ReadonlySet<string>)
 }
 
 const SIDEBAR_WIDTH_KEY = "ce-desktop-tools.sidebar-width";
+const SIDEBAR_COLLAPSED_KEY = "ce-desktop-tools.sidebar-collapsed";
 const DEFAULT_WIDTH = 224;
 const MIN_WIDTH = 160;
 const MAX_WIDTH = 480;
-const KEYBOARD_STEP = 16;
+const COLLAPSED_WIDTH = 48;
 
 const TOP_LEVEL_TOOLS = TOOLS.filter((entry) => entry.id !== "home" && !CHILD_IDS.has(entry.id));
 const EXPANSION_TOOL = TOP_LEVEL_TOOLS.find((entry) => entry.id === "expansion")!;
@@ -50,6 +52,7 @@ type MenuEntryProps = {
   locked: boolean;
   lockMinutes: number | null;
   hidden: ReadonlySet<string>;
+  collapsed: boolean;
   onSelect: (id: ToolId) => void;
 };
 
@@ -74,32 +77,23 @@ function useLockMinutes(locked: boolean, lockSeconds: number | null) {
   return minutes;
 }
 
-function clampWidth(value: number) {
-  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(value)));
-}
-
-function readSidebarWidth() {
+function readCollapsed() {
   try {
-    const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY);
-    if (!raw) {
-      return DEFAULT_WIDTH;
-    }
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clampWidth(parsed) : DEFAULT_WIDTH;
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
   } catch {
-    return DEFAULT_WIDTH;
+    return false;
   }
 }
 
-function writeSidebarWidth(width: number) {
+function writeCollapsed(collapsed: boolean) {
   try {
-    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
   } catch {
-    // The resized width still applies for this session.
+    // The collapsed state still applies for this session.
   }
 }
 
-function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuEntryProps) {
+function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSelect }: MenuEntryProps) {
   const selected = tool === entry.id;
   const Icon = TOOL_ICONS[entry.id];
   const open = groupOpen(entry.id, tool, hidden);
@@ -114,9 +108,12 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuE
         type="button"
         aria-current={selected ? "page" : undefined}
         aria-expanded={childrenOf(entry.id).length > 0 ? open : undefined}
+        aria-label={collapsed ? entry.label : undefined}
+        title={collapsed ? entry.label : undefined}
         onClick={() => onSelect(entry.id)}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-xs",
+          "relative flex w-full items-center gap-2 rounded-md py-1 text-left text-xs",
+          collapsed ? "justify-center px-0 py-1.5" : "px-2.5",
           selected
             ? "bg-zinc-800 font-medium text-zinc-100"
             : open
@@ -125,10 +122,20 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuE
         )}
       >
         <Icon id={`app-menu-${entry.id}-icon`} className="size-4 shrink-0" aria-hidden="true" />
-        <span id={`app-menu-${entry.id}-label`} className="min-w-0 flex-1 truncate">
-          {entry.label}
-        </span>
-        {entry.lockable ? (
+        {collapsed ? null : (
+          <span id={`app-menu-${entry.id}-label`} className="min-w-0 flex-1 truncate">
+            {entry.label}
+          </span>
+        )}
+        {entry.lockable && collapsed ? (
+          locked ? (
+            <Lock
+              id={`app-menu-${entry.id}-lock`}
+              className="absolute top-0.5 right-1 size-2.5 text-amber-300"
+              aria-label="Locked"
+            />
+          ) : null
+        ) : entry.lockable ? (
           locked ? (
             <Lock
               id={`app-menu-${entry.id}-lock`}
@@ -160,7 +167,10 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuE
           id={`app-menu-${entry.id}-children`}
           role="group"
           aria-label={`${entry.label} tools`}
-          className="ml-4 flex flex-col gap-0.5 border-l border-zinc-700 pl-1.5"
+          className={cn(
+            "flex flex-col gap-0.5",
+            collapsed ? "rounded-md bg-zinc-950/40 py-0.5" : "ml-4 border-l border-zinc-700 pl-1.5",
+          )}
         >
           {children.map((child) => {
             const childSelected = tool === child.id;
@@ -171,9 +181,12 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuE
                 key={child.id}
                 type="button"
                 aria-current={childSelected ? "page" : undefined}
+                aria-label={collapsed ? child.label : undefined}
+                title={collapsed ? child.label : undefined}
                 onClick={() => onSelect(child.id)}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-xs",
+                  "flex w-full items-center gap-2 rounded-md py-1 text-left text-xs",
+                  collapsed ? "justify-center px-0" : "px-2.5",
                   childSelected
                     ? "bg-zinc-800 font-medium text-zinc-100"
                     : "text-zinc-300 hover:bg-zinc-800",
@@ -181,12 +194,14 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, onSelect }: MenuE
               >
                 <ChildIcon
                   id={`app-menu-${child.id}-icon`}
-                  className="size-4 shrink-0"
+                  className={cn("shrink-0", collapsed ? "size-3.5" : "size-4")}
                   aria-hidden="true"
                 />
-                <span id={`app-menu-${child.id}-label`} className="min-w-0 flex-1 truncate">
-                  {child.label}
-                </span>
+                {collapsed ? null : (
+                  <span id={`app-menu-${child.id}-label`} className="min-w-0 flex-1 truncate">
+                    {child.label}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -202,109 +217,92 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
   const hidden = new Set(hiddenModules);
   const showExpansion = !hidden.has(EXPANSION_TOOL.id);
   const otherTools = OTHER_TOOLS.filter((entry) => !hidden.has(entry.id));
-  const [width, setWidth] = useState(readSidebarWidth);
-  const widthRef = useRef(width);
-  const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+  const { width, handleProps } = useResizableWidth({
+    storageKey: SIDEBAR_WIDTH_KEY,
+    defaultWidth: DEFAULT_WIDTH,
+    min: MIN_WIDTH,
+    max: MAX_WIDTH,
+  });
+  const [collapsed, setCollapsed] = useState(readCollapsed);
 
-  const applyWidth = useCallback((next: number) => {
-    const clamped = clampWidth(next);
-    widthRef.current = clamped;
-    setWidth(clamped);
-    return clamped;
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((cur) => {
+      writeCollapsed(!cur);
+      return !cur;
+    });
   }, []);
 
-  const onPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) {
-      return;
-    }
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: widthRef.current,
-    };
-  }, []);
-
-  const onPointerMove = useCallback(
-    (event: PointerEvent<HTMLDivElement>) => {
-      const active = drag.current;
-      if (!active || active.pointerId !== event.pointerId) {
-        return;
-      }
-      applyWidth(active.startWidth + event.clientX - active.startX);
-    },
-    [applyWidth],
-  );
-
-  const endDrag = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    const active = drag.current;
-    if (!active || active.pointerId !== event.pointerId) {
-      return;
-    }
-    drag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    writeSidebarWidth(widthRef.current);
-  }, []);
-
-  const onKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLDivElement>) => {
-      const next =
-        event.key === "ArrowLeft"
-          ? widthRef.current - KEYBOARD_STEP
-          : event.key === "ArrowRight"
-            ? widthRef.current + KEYBOARD_STEP
-            : event.key === "Home"
-              ? MIN_WIDTH
-              : event.key === "End"
-                ? MAX_WIDTH
-                : null;
-      if (next === null) {
-        return;
-      }
-      event.preventDefault();
-      writeSidebarWidth(applyWidth(next));
-    },
-    [applyWidth],
-  );
-
-  const onDoubleClick = useCallback(() => {
-    writeSidebarWidth(applyWidth(DEFAULT_WIDTH));
-  }, [applyWidth]);
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
   return (
-    <div id="app-sidebar-shell" style={{ width }} className="relative z-10 flex shrink-0">
+    <div
+      id="app-sidebar-shell"
+      style={{ width: collapsed ? COLLAPSED_WIDTH : width }}
+      className="relative z-10 flex shrink-0"
+    >
       <aside id="app-sidebar" className="flex min-h-0 min-w-0 flex-1 flex-col justify-between border-r border-zinc-800 bg-zinc-900">
-        <nav id="app-menu" aria-label="Pages" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2 pt-2">
-          {showExpansion ? (
-            <MenuEntry
-              entry={EXPANSION_TOOL}
-              tool={tool}
-              locked={locked}
-              lockMinutes={lockMinutes}
-              hidden={hidden}
-              onSelect={onSelect}
-            />
-          ) : null}
-          {showExpansion && otherTools.length > 0 ? (
-            <div id="app-menu-divider" role="separator" className="my-1.5 border-t border-zinc-800" />
-          ) : null}
-          {otherTools.map((entry) => (
-            <MenuEntry
-              key={entry.id}
-              entry={entry}
-              tool={tool}
-              locked={locked}
-              lockMinutes={lockMinutes}
-              hidden={hidden}
-              onSelect={onSelect}
-            />
-          ))}
-        </nav>
+        <div id="app-sidebar-top" className="flex min-h-0 flex-col">
+          <div
+            id="app-sidebar-toggle-row"
+            className={cn("flex shrink-0 px-2 pt-2", collapsed ? "justify-center" : "justify-end")}
+          >
+            <button
+              id="app-sidebar-toggle"
+              type="button"
+              aria-expanded={!collapsed}
+              aria-controls="app-sidebar"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={toggleCollapsed}
+              className="flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <ToggleIcon id="app-sidebar-toggle-icon" className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          <nav
+            id="app-menu"
+            aria-label="Pages"
+            className={cn("flex min-h-0 flex-col gap-0.5 overflow-y-auto pt-1", collapsed ? "px-1.5" : "px-2")}
+          >
+            {showExpansion ? (
+              <MenuEntry
+                entry={EXPANSION_TOOL}
+                tool={tool}
+                locked={locked}
+                lockMinutes={lockMinutes}
+                hidden={hidden}
+                collapsed={collapsed}
+                onSelect={onSelect}
+              />
+            ) : null}
+            {showExpansion && otherTools.length > 0 ? (
+              <div id="app-menu-divider" role="separator" className="my-1.5 border-t border-zinc-800" />
+            ) : null}
+            {otherTools.map((entry) => (
+              <MenuEntry
+                key={entry.id}
+                entry={entry}
+                tool={tool}
+                locked={locked}
+                lockMinutes={lockMinutes}
+                hidden={hidden}
+                collapsed={collapsed}
+                onSelect={onSelect}
+              />
+            ))}
+          </nav>
+        </div>
 
-        <div id="app-actions" aria-label="Actions" className="flex shrink-0 flex-col gap-2 border-t border-zinc-800 px-2 py-2">
+        <div
+          id="app-actions"
+          aria-label="Actions"
+          className={cn(
+            "flex shrink-0 flex-col gap-2 border-t border-zinc-800 py-2",
+            collapsed
+              ? "px-1.5 [&_[id$=-error]]:hidden [&_[id$=-label]]:sr-only [&_button]:px-0"
+              : "px-2",
+          )}
+        >
           <CheckMegaRunning />
           <StayAwake />
           <ColorPickerAction />
@@ -312,28 +310,19 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
           <RestartExplorer />
         </div>
       </aside>
-      <div
-        id="app-sidebar-resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize sidebar"
-        aria-valuemin={MIN_WIDTH}
-        aria-valuemax={MAX_WIDTH}
-        aria-valuenow={width}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onKeyDown={onKeyDown}
-        onDoubleClick={onDoubleClick}
-        className="group absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none focus-visible:outline focus-visible:outline-sky-500"
-      >
-        <span
-          id="app-sidebar-resize-grip"
-          className="pointer-events-none absolute inset-y-0 left-1.5 w-px bg-transparent group-hover:bg-sky-500 group-focus-visible:bg-sky-500"
-        />
-      </div>
+      {collapsed ? null : (
+        <div
+          id="app-sidebar-resize"
+          aria-label="Resize sidebar"
+          {...handleProps}
+          className="group absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none focus-visible:outline focus-visible:outline-sky-500"
+        >
+          <span
+            id="app-sidebar-resize-grip"
+            className="pointer-events-none absolute inset-y-0 left-1.5 w-px bg-transparent group-hover:bg-sky-500 group-focus-visible:bg-sky-500"
+          />
+        </div>
+      )}
     </div>
   );
 }

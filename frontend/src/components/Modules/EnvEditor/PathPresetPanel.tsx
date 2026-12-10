@@ -1,4 +1,4 @@
-import { FolderOpen, ListChecks, Plus, RefreshCw, Radar, Search, X } from "lucide-react";
+import { FolderOpen, ListChecks, RefreshCw, Radar, Search, ShieldAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   EnvScope,
@@ -12,6 +12,7 @@ import { cn } from "../../../lib/cn";
 import { envEditorCheckPaths, envEditorDiscoverPaths } from "../../../lib/env-editor-client";
 import { messageOf } from "../../../lib/message";
 import { Button } from "../../Button";
+import { AddToPathButtons } from "./AddToPathButtons";
 import { PATH_PRESET_CATEGORIES, PATH_PRESETS } from "./path-presets";
 import { PathScanList } from "./PathScanList";
 
@@ -19,8 +20,8 @@ interface PathPresetPanelProps {
   snapshot: EnvSnapshot | null;
   saving: boolean;
   findOnPath: (expanded: string) => EnvScope | null;
-  onAdd: (dir: string, label: string) => void;
-  onBrowse: () => void;
+  onAdd: (scope: EnvScope, dir: string, label: string) => void;
+  onBrowse: (scope: EnvScope) => void;
   onClose: () => void;
   onError: (text: string) => void;
 }
@@ -131,6 +132,7 @@ export function PathPresetPanel({ snapshot, saving, findOnPath, onAdd, onBrowse,
   }, [category, filter, installedOnly, statuses]);
 
   const readyCount = useMemo(() => [...statuses.values()].filter((status) => status === "ready").length, [statuses]);
+  const isAdmin = snapshot?.isAdmin ?? false;
 
   return (
     <div
@@ -139,7 +141,7 @@ export function PathPresetPanel({ snapshot, saving, findOnPath, onAdd, onBrowse,
     >
       <div id="env-preset-header" className="flex flex-wrap items-center gap-2">
         <span id="env-preset-title" className="text-xs font-semibold tracking-wide text-sky-200 uppercase">
-          Add a tool to User PATH
+          Add a tool to PATH
         </span>
         <div
           id="env-preset-modes"
@@ -192,9 +194,31 @@ export function PathPresetPanel({ snapshot, saving, findOnPath, onAdd, onBrowse,
           />
         </div>
         <div id="env-preset-header-actions" className="ml-auto flex items-center gap-1">
-          <Button id="env-preset-browse" variant="outline" size="sm" disabled={saving} onClick={onBrowse}>
-            <FolderOpen id="env-preset-browse-icon" className="size-3.5" aria-hidden="true" />
-            Browse folder...
+          <Button
+            id="env-preset-browse-user"
+            variant="outline"
+            size="sm"
+            disabled={saving}
+            title="Pick a folder and add it to User PATH"
+            onClick={() => onBrowse("user")}
+          >
+            <FolderOpen id="env-preset-browse-user-icon" className="size-3.5" aria-hidden="true" />
+            Browse to User...
+          </Button>
+          <Button
+            id="env-preset-browse-system"
+            variant="outline"
+            size="sm"
+            disabled={saving || !isAdmin}
+            title={isAdmin ? "Pick a folder and add it to System PATH" : "Restart as administrator to edit System PATH"}
+            onClick={() => onBrowse("system")}
+          >
+            {isAdmin ? (
+              <FolderOpen id="env-preset-browse-system-icon" className="size-3.5" aria-hidden="true" />
+            ) : (
+              <ShieldAlert id="env-preset-browse-system-icon" className="size-3.5" aria-hidden="true" />
+            )}
+            Browse to System...
           </Button>
           <Button
             id="env-preset-recheck"
@@ -222,6 +246,7 @@ export function PathPresetPanel({ snapshot, saving, findOnPath, onAdd, onBrowse,
           scanning={scanning}
           filter={filter}
           saving={saving}
+          isAdmin={isAdmin}
           findOnPath={findOnPath}
           onAdd={onAdd}
           onScan={() => void runScan()}
@@ -267,7 +292,7 @@ export function PathPresetPanel({ snapshot, saving, findOnPath, onAdd, onBrowse,
           <ul id="env-preset-list" className="grid min-h-0 grid-cols-1 gap-1 overflow-y-auto lg:grid-cols-2">
             {visiblePresets.length === 0 ? (
               <li id="env-preset-empty" className="py-3 text-xs text-zinc-500">
-                No tools match. Try Scan this PC to find other installed tools, or Browse folder to add any folder.
+                No tools match. Try Scan this PC to find other installed tools, or Browse to add any folder.
               </li>
             ) : (
               visiblePresets.map((preset) => {
@@ -326,23 +351,22 @@ export function PathPresetPanel({ snapshot, saving, findOnPath, onAdd, onBrowse,
                         </p>
                       ) : null}
                     </div>
-                    <Button
+                    <AddToPathButtons
                       id={`${rowId}-add`}
-                      variant={status === "ready" ? "primary" : "outline"}
-                      size="sm"
-                      disabled={saving || status !== "ready"}
-                      title={
+                      dir={addDir}
+                      isAdmin={isAdmin}
+                      saving={saving}
+                      blockedReason={
                         status === "missing"
                           ? "This folder does not exist yet. Install the tool first."
                           : status === "user" || status === "system"
-                            ? "Already on PATH"
-                            : `Add ${addDir} to User PATH`
+                            ? `Already on ${status === "user" ? "User" : "System"} PATH`
+                            : status === "checking"
+                              ? "Checking this folder..."
+                              : null
                       }
-                      onClick={() => onAdd(addDir, preset.label)}
-                    >
-                      <Plus id={`${rowId}-add-icon`} className="size-3.5" aria-hidden="true" />
-                      Add
-                    </Button>
+                      onAdd={(scope) => onAdd(scope, addDir, preset.label)}
+                    />
                   </li>
                 );
               })

@@ -1,16 +1,18 @@
-import { Plus, Radar } from "lucide-react";
+import { Radar } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { EnvScope, PathDiscovery, PathSuggestion, PathSuggestionReason } from "../../../../../types/env-editor";
 import { cn } from "../../../lib/cn";
 import { Button } from "../../Button";
+import { AddToPathButtons } from "./AddToPathButtons";
 
 interface PathScanListProps {
   discovery: PathDiscovery | null;
   scanning: boolean;
   filter: string;
   saving: boolean;
+  isAdmin: boolean;
   findOnPath: (expanded: string) => EnvScope | null;
-  onAdd: (dir: string, label: string) => void;
+  onAdd: (scope: EnvScope, dir: string, label: string) => void;
   onScan: () => void;
 }
 
@@ -27,7 +29,16 @@ function commandStem(name: string) {
   return (dot > 0 ? name.slice(0, dot) : name).toLowerCase();
 }
 
-export function PathScanList({ discovery, scanning, filter, saving, findOnPath, onAdd, onScan }: PathScanListProps) {
+export function PathScanList({
+  discovery,
+  scanning,
+  filter,
+  saving,
+  isAdmin,
+  findOnPath,
+  onAdd,
+  onScan,
+}: PathScanListProps) {
   const [showCovered, setShowCovered] = useState(false);
 
   const needle = filter.trim().toLowerCase();
@@ -93,7 +104,7 @@ export function PathScanList({ discovery, scanning, filter, saving, findOnPath, 
         {visible.length === 0 ? (
           <li id="env-scan-none" className="py-3 text-xs text-zinc-500">
             {needle
-              ? `No scanned folder has a program matching "${filter.trim()}". It may be installed somewhere the scan does not look; use Browse folder to add it.`
+              ? `No scanned folder has a program matching "${filter.trim()}". It may be installed somewhere the scan does not look; use Browse to add it.`
               : "Every tool the scan found is already reachable from PATH."}
           </li>
         ) : (
@@ -163,17 +174,14 @@ export function PathScanList({ discovery, scanning, filter, saving, findOnPath, 
                     ) : null}
                   </div>
                 </div>
-                <Button
+                <AddToPathButtons
                   id={`${rowId}-add`}
-                  variant={onPath ? "outline" : "primary"}
-                  size="sm"
-                  disabled={saving || onPath !== null}
-                  title={onPath ? "Already on PATH" : `Add ${suggestion.dir} to User PATH`}
-                  onClick={() => onAdd(suggestion.dir, suggestion.label)}
-                >
-                  <Plus id={`${rowId}-add-icon`} className="size-3.5" aria-hidden="true" />
-                  Add
-                </Button>
+                  dir={suggestion.dir}
+                  isAdmin={isAdmin}
+                  saving={saving}
+                  blockedReason={onPath ? `Already on ${onPath === "user" ? "User" : "System"} PATH` : null}
+                  onAdd={(scope) => onAdd(scope, suggestion.dir, suggestion.label)}
+                />
               </li>
             );
           })

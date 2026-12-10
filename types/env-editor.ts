@@ -47,6 +47,8 @@ export interface EnvSnapshot {
   issueCount: number;
   systemRegistryKey: string;
   userRegistryKey: string;
+  /** Fully expanded values keyed by lowercase name, including process-only variables like APPDATA. */
+  expansionVars: Record<string, string>;
 }
 
 export interface EnvVarWrite {

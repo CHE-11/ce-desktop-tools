@@ -8,9 +8,9 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   FolderOpen,
   GripVertical,
-  KeyRound,
   List,
   Plus,
   RefreshCw,
@@ -23,10 +23,9 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react";
 import type {
   EnvEntryIssue,
-  EnvPathItem,
   EnvScope,
   EnvSnapshot,
   EnvValueKind,
@@ -49,6 +48,7 @@ import { messageOf } from "../../../lib/message";
 import { shellOpenRegedit } from "../../../lib/shell-menu-client";
 import { storageRelaunchAdmin } from "../../../lib/storage-client";
 import { useConfirm } from "../../../lib/use-confirm";
+import { useResizableWidth } from "../../../lib/use-resizable-width";
 import { Button } from "../../Button";
 import { PathPresetPanel } from "./PathPresetPanel";
 
@@ -93,6 +93,20 @@ interface DraftRow {
   hasTokens: boolean;
   issues: RowIssue[];
   exists: boolean | null;
+}
+
+interface SearchHit {
+  kind: "name" | "value" | "item";
+  /** Position in the variable's `;`-separated list, which matches the editor row index. */
+  index: number | null;
+  raw: string;
+  expanded: string;
+  rawMatch: boolean;
+}
+
+interface FocusRow {
+  index: number;
+  nonce: number;
 }
 
 interface PendingImport {
@@ -166,6 +180,48 @@ const ROW_ISSUE_META: Record<RowIssue, { label: string; className: string; title
     title: "References an environment variable that is not defined.",
   },
 };
+
+const MAX_INLINE_HITS = 6;
+
+function varKey(scope: EnvScope, name: string) {
+  return `${scope}:${name.toLowerCase()}`;
+}
+
+function HighlightedText({ id, text, needle }: { id: string; text: string; needle: string }) {
+  if (!needle) {
+    return <span id={id}>{text}</span>;
+  }
+  const lower = text.toLowerCase();
+  const parts: { text: string; match: boolean }[] = [];
+  let from = 0;
+  let at = lower.indexOf(needle);
+  while (at !== -1) {
+    if (at > from) {
+      parts.push({ text: text.slice(from, at), match: false });
+    }
+    parts.push({ text: text.slice(at, at + needle.length), match: true });
+    from = at + needle.length;
+    at = lower.indexOf(needle, from);
+  }
+  if (from < text.length) {
+    parts.push({ text: text.slice(from), match: false });
+  }
+  return (
+    <span id={id}>
+      {parts.map((part, i) =>
+        part.match ? (
+          <mark id={`${id}-m${i}`} key={i} className="rounded-sm bg-amber-400/30 px-px text-amber-100">
+            {part.text}
+          </mark>
+        ) : (
+          <span id={`${id}-t${i}`} key={i}>
+            {part.text}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
 
 function issueRank(issues: RowIssue[]): number {
   return issues.length === 0 ? ROW_ISSUE_ORDER.length : Math.min(...issues.map((i) => ROW_ISSUE_ORDER.indexOf(i)));
@@ -250,13 +306,19 @@ export function EnvEditor() {
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [filterText, setFilterText] = useState("");
   const [filterKind, setFilterKind] = useState<FilterKind>("all");
-  const [expandedVars, setExpandedVars] = useState<Set<string>>(() => new Set(["system:PATH", "user:PATH"]));
+  const [collapsedScopes, setCollapsedScopes] = useState<Set<EnvScope>>(() => new Set());
   const [draft, setDraft] = useState<EditorDraft | null>(null);
+  const [focusRow, setFocusRow] = useState<FocusRow | null>(null);
   const [undoStack, setUndoStack] = useState<UndoAction[]>([]);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [showPresets, setShowPresets] = useState(false);
   const [rowSort, setRowSort] = useState<RowSort | null>(null);
+  const {
+    width: listWidth,
+    dragging: listDragging,
+    handleProps: listResizeHandle,
+  } = useResizableWidth({ storageKey: "ce-desktop-tools.env-list-width", defaultWidth: 416, min: 280, max: 760 });
 
   // Effective PATH & where lookup
   const [whereQuery, setWhereQuery] = useState("");
@@ -297,21 +359,10 @@ export function EnvEditor() {
     return map;
   }, [snapshot]);
 
-  const expansionLookup = useMemo(() => {
-    const map = new Map<string, string>();
-    if (!snapshot) {
-      return map;
-    }
-    for (const e of snapshot.system) {
-      map.set(e.name.toLowerCase(), e.expandedValue);
-    }
-    for (const e of snapshot.user) {
-      if (e.name.toLowerCase() !== "path") {
-        map.set(e.name.toLowerCase(), e.expandedValue);
-      }
-    }
-    return map;
-  }, [snapshot]);
+  const expansionLookup = useMemo(
+    () => new Map(Object.entries(snapshot?.expansionVars ?? {})),
+    [snapshot?.expansionVars],
+  );
 
   const expandPreview = useCallback(
     (input: string) => {
@@ -322,6 +373,38 @@ export function EnvEditor() {
     },
     [expansionLookup],
   );
+
+  const needle = filterText.trim().toLowerCase();
+
+  const searchHits = useMemo(() => {
+    const hitsByVar = new Map<string, SearchHit[]>();
+    if (!needle || !snapshot) {
+      return hitsByVar;
+    }
+    for (const entry of [...snapshot.system, ...snapshot.user]) {
+      const hits: SearchHit[] = [];
+      if (entry.name.toLowerCase().includes(needle)) {
+        hits.push({ kind: "name", index: null, raw: entry.name, expanded: entry.name, rawMatch: true });
+      }
+      if (entry.isList) {
+        entry.items.forEach((item, index) => {
+          const rawMatch = item.raw.toLowerCase().includes(needle);
+          if (rawMatch || item.expanded.toLowerCase().includes(needle)) {
+            hits.push({ kind: "item", index, raw: item.raw, expanded: item.expanded, rawMatch });
+          }
+        });
+      } else {
+        const rawMatch = entry.rawValue.toLowerCase().includes(needle);
+        if (rawMatch || entry.expandedValue.toLowerCase().includes(needle)) {
+          hits.push({ kind: "value", index: null, raw: entry.rawValue, expanded: entry.expandedValue, rawMatch });
+        }
+      }
+      if (hits.length > 0) {
+        hitsByVar.set(varKey(entry.scope, entry.name), hits);
+      }
+    }
+    return hitsByVar;
+  }, [needle, snapshot]);
 
   const matchesFilters = useCallback(
     (entry: EnvVarEntry) => {
@@ -334,17 +417,9 @@ export function EnvEditor() {
       if (filterKind === "expandable" && entry.kind !== "expandString" && !entry.shouldBeExpand) {
         return false;
       }
-      const needle = filterText.trim().toLowerCase();
-      if (!needle) {
-        return true;
-      }
-      return (
-        entry.name.toLowerCase().includes(needle) ||
-        entry.rawValue.toLowerCase().includes(needle) ||
-        entry.expandedValue.toLowerCase().includes(needle)
-      );
+      return !needle || searchHits.has(varKey(entry.scope, entry.name));
     },
-    [filterKind, filterText],
+    [filterKind, needle, searchHits],
   );
 
   const systemFiltered = useMemo(
@@ -355,6 +430,15 @@ export function EnvEditor() {
     () => (snapshot?.user ?? []).filter(matchesFilters),
     [snapshot?.user, matchesFilters],
   );
+
+  const searchSummary = useMemo(() => {
+    if (!needle) {
+      return null;
+    }
+    const visible = [...(viewMode !== "user" ? systemFiltered : []), ...(viewMode !== "system" ? userFiltered : [])];
+    const matches = visible.reduce((sum, entry) => sum + (searchHits.get(varKey(entry.scope, entry.name))?.length ?? 0), 0);
+    return { matches, variables: visible.length };
+  }, [needle, searchHits, systemFiltered, userFiltered, viewMode]);
 
   const selectedEntry = useMemo(() => {
     if (!draft || draft.isNew) {
@@ -464,12 +548,74 @@ export function EnvEditor() {
     });
   }, []);
 
-  const selectEntry = useCallback((entry: EnvVarEntry) => {
-    setDraft(draftFromEntry(entry));
-  }, []);
+  const isDraftOf = useCallback(
+    (entry: EnvVarEntry) =>
+      draft !== null &&
+      !draft.isNew &&
+      draft.scope === entry.scope &&
+      (draft.originalName ?? draft.name).toLowerCase() === entry.name.toLowerCase(),
+    [draft],
+  );
+
+  const selectEntry = useCallback(
+    (entry: EnvVarEntry) => {
+      setFocusRow(null);
+      if (!isDraftOf(entry)) {
+        setDraft(draftFromEntry(entry));
+      }
+    },
+    [isDraftOf],
+  );
+
+  const openHit = useCallback(
+    (entry: EnvVarEntry, hit: SearchHit) => {
+      if (!isDraftOf(entry)) {
+        setDraft(draftFromEntry(entry));
+      }
+      setFocusRow(hit.index !== null ? { index: hit.index, nonce: Date.now() } : null);
+    },
+    [isDraftOf],
+  );
+
+  useEffect(() => {
+    if (focusRow) {
+      document
+        .getElementById(`env-drawer-row-${focusRow.index}`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [focusRow]);
+
+  const rowMatchesSearch = useCallback(
+    (row: DraftRow) =>
+      needle !== "" && (row.row.toLowerCase().includes(needle) || row.expanded.toLowerCase().includes(needle)),
+    [needle],
+  );
+
+  const drawerMatchIndices = useMemo(
+    () => sortedDraftRows.filter(rowMatchesSearch).map((row) => row.index),
+    [sortedDraftRows, rowMatchesSearch],
+  );
+
+  const stepDrawerMatch = useCallback(
+    (step: 1 | -1) => {
+      if (drawerMatchIndices.length === 0) {
+        return;
+      }
+      const current = focusRow ? drawerMatchIndices.indexOf(focusRow.index) : -1;
+      const next =
+        current === -1
+          ? step === 1
+            ? 0
+            : drawerMatchIndices.length - 1
+          : (current + step + drawerMatchIndices.length) % drawerMatchIndices.length;
+      setFocusRow({ index: drawerMatchIndices[next], nonce: Date.now() });
+    },
+    [drawerMatchIndices, focusRow],
+  );
 
   const startNewVar = useCallback((scope: EnvScope) => {
     setShowPresets(false);
+    setFocusRow(null);
     setDraft(blankDraft(scope));
   }, []);
 
@@ -492,13 +638,13 @@ export function EnvEditor() {
     [activeTab, creatingVar, startNewVar],
   );
 
-  const toggleExpandTree = useCallback((key: string) => {
-    setExpandedVars((prev) => {
+  const toggleScopeCollapsed = useCallback((scope: EnvScope) => {
+    setCollapsedScopes((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
+      if (next.has(scope)) {
+        next.delete(scope);
       } else {
-        next.add(key);
+        next.add(scope);
       }
       return next;
     });
@@ -618,6 +764,14 @@ export function EnvEditor() {
     }
   }, [report, undoStack]);
 
+  /** An open, edited Path variable whose rows should win over the saved registry value. */
+  const pendingPathDraft = useMemo(() => {
+    if (!draft || !draftDirty || draft.name.trim().toLowerCase() !== "path") {
+      return null;
+    }
+    return { scope: draft.scope, rows: draftValue.split(";") };
+  }, [draft, draftDirty, draftValue]);
+
   const findOnPath = useCallback(
     (expanded: string): EnvScope | null => {
       const key = normalizePathKey(expanded);
@@ -625,20 +779,29 @@ export function EnvEditor() {
         return null;
       }
       const inScope = (scope: EnvScope) =>
-        snapshot.effectivePath.some((item) => item.scope === scope && normalizePathKey(item.expanded) === key);
+        pendingPathDraft?.scope === scope
+          ? pendingPathDraft.rows.some((row) => normalizePathKey(expandPreview(row)) === key)
+          : snapshot.effectivePath.some((item) => item.scope === scope && normalizePathKey(item.expanded) === key);
       if (inScope("user")) {
         return "user";
       }
       return inScope("system") ? "system" : null;
     },
-    [snapshot],
+    [expandPreview, pendingPathDraft, snapshot],
   );
 
-  const appendToUserPath = useCallback(
-    async (dirs: string[], label: string) => {
-      const existing = entryMap.get("user:path");
+  const appendToPath = useCallback(
+    async (scope: EnvScope, dirs: string[], label: string) => {
+      const scopeLabel = scope === "system" ? "System" : "User";
+      if (scope === "system" && !snapshot?.isAdmin) {
+        report("Editing System PATH requires administrator rights. Restart as administrator first.", true);
+        return;
+      }
+      const pending = pendingPathDraft?.scope === scope ? pendingPathDraft : null;
+      const existing = entryMap.get(`${scope}:path`);
+      const currentRows = pending ? pending.rows : (existing?.items ?? []).map((item) => item.raw);
       const existingKeys = new Set(
-        (existing?.items ?? []).flatMap((item) => [normalizePathKey(item.raw), normalizePathKey(item.expanded)]),
+        currentRows.flatMap((row) => [normalizePathKey(row), normalizePathKey(expandPreview(row))]),
       );
       const toAdd: string[] = [];
       for (const dir of dirs) {
@@ -651,7 +814,24 @@ export function EnvEditor() {
         toAdd.push(trimmed);
       }
       if (toAdd.length === 0) {
-        report(`${label} is already on User PATH.`);
+        report(`${label} is already on ${scopeLabel} PATH${pending ? " (including your unsaved edits)" : ""}.`);
+        return;
+      }
+
+      if (pending) {
+        setDraft((cur) => {
+          if (!cur) {
+            return cur;
+          }
+          const kind: EnvValueKind = toAdd.some(containsEnvToken) ? "expandString" : cur.kind;
+          if (cur.listMode) {
+            const rows = cur.listRows.length === 1 && cur.listRows[0].trim() === "" ? [] : cur.listRows;
+            return { ...cur, kind, listRows: [...rows, ...toAdd] };
+          }
+          const rawBase = cur.rawValue.replace(/;+$/, "");
+          return { ...cur, kind, rawValue: rawBase ? `${rawBase};${toAdd.join(";")}` : toAdd.join(";") };
+        });
+        report(`Added ${label} to your unsaved ${scopeLabel} Path edits. Save them to apply.`);
         return;
       }
 
@@ -663,16 +843,16 @@ export function EnvEditor() {
 
       setSaving(true);
       try {
-        const next = await envEditorSave({ scope: "user", name, originalName: existing?.name ?? null, kind, value });
+        const next = await envEditorSave({ scope, name, originalName: existing?.name ?? null, kind, value });
         setSnapshot(next);
         setUndoStack((prev) =>
           [
             existing
               ? {
-                  label: `Undo adding ${label} to User PATH`,
+                  label: `Undo adding ${label} to ${scopeLabel} PATH`,
                   apply: () =>
                     envEditorSave({
-                      scope: "user",
+                      scope,
                       name: existing.name,
                       originalName: name,
                       kind: existing.kind,
@@ -680,37 +860,44 @@ export function EnvEditor() {
                     }),
                 }
               : {
-                  label: `Undo adding ${label} to User PATH`,
-                  apply: () => envEditorDelete("user", name),
+                  label: `Undo adding ${label} to ${scopeLabel} PATH`,
+                  apply: () => envEditorDelete(scope, name),
                 },
             ...prev,
           ].slice(0, 15),
         );
 
-        const savedPath = next.user.find((e) => e.name.toLowerCase() === "path");
+        const savedPath = (scope === "system" ? next.system : next.user).find((e) => e.name.toLowerCase() === "path");
         setDraft((cur) =>
-          cur && !cur.isNew && cur.scope === "user" && cur.originalName?.toLowerCase() === "path" && savedPath
+          cur && !cur.isNew && cur.scope === scope && cur.originalName?.toLowerCase() === "path" && savedPath
             ? draftFromEntry(savedPath)
             : cur,
         );
-        report(`Added ${label} to User PATH and broadcast WM_SETTINGCHANGE.`);
+        report(`Added ${label} to ${scopeLabel} PATH and broadcast WM_SETTINGCHANGE.`);
       } catch (caught) {
         report(messageOf(caught), true);
       } finally {
         setSaving(false);
       }
     },
-    [entryMap, expandPreview, report],
+    [entryMap, expandPreview, pendingPathDraft, report, snapshot?.isAdmin],
   );
 
-  const browseAndAppend = useCallback(async () => {
-    const picked = await open({ multiple: true, directory: true, title: "Add folder(s) to User PATH" });
-    if (!picked) {
-      return;
-    }
-    const dirs = Array.isArray(picked) ? picked : [picked];
-    await appendToUserPath(dirs, dirs.length === 1 ? dirs[0] : `${dirs.length} folders`);
-  }, [appendToUserPath]);
+  const browseAndAppend = useCallback(
+    async (scope: EnvScope) => {
+      const picked = await open({
+        multiple: true,
+        directory: true,
+        title: `Add folder(s) to ${scope === "system" ? "System" : "User"} PATH`,
+      });
+      if (!picked) {
+        return;
+      }
+      const dirs = Array.isArray(picked) ? picked : [picked];
+      await appendToPath(scope, dirs, dirs.length === 1 ? dirs[0] : `${dirs.length} folders`);
+    },
+    [appendToPath],
+  );
 
   const reportError = useCallback((text: string) => report(text, true), [report]);
 
@@ -939,29 +1126,48 @@ export function EnvEditor() {
   const renderScopePane = (scope: EnvScope, entries: EnvVarEntry[], regKey: string) => {
     const isSystem = scope === "system";
     const readOnlyHint = isSystem && snapshot && !snapshot.isAdmin;
+    const collapsed = collapsedScopes.has(scope);
 
     return (
       <div
         id={`env-pane-${scope}`}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/40"
+        className={cn(
+          "flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/40",
+          collapsed ? "shrink-0" : "min-h-0 flex-1",
+        )}
       >
         <div
           id={`env-pane-${scope}-header`}
-          className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2"
+          className={cn(
+            "flex items-center justify-between gap-2 bg-zinc-900 px-2 py-1.5",
+            !collapsed && "border-b border-zinc-800",
+          )}
         >
-          <div id={`env-pane-${scope}-title-wrap`} className="flex min-w-0 items-center gap-2">
-            <h2 id={`env-pane-${scope}-title`} className="text-xs font-semibold tracking-wide text-zinc-200 uppercase">
+          <button
+            id={`env-pane-${scope}-toggle`}
+            type="button"
+            aria-expanded={!collapsed}
+            aria-controls={`env-pane-${scope}-list`}
+            onClick={() => toggleScopeCollapsed(scope)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-zinc-800/60"
+          >
+            {collapsed ? (
+              <ChevronRight id={`env-pane-${scope}-toggle-icon`} className="size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+            ) : (
+              <ChevronDown id={`env-pane-${scope}-toggle-icon`} className="size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+            )}
+            <h2 id={`env-pane-${scope}-title`} className="truncate text-xs font-semibold tracking-wide text-zinc-200 uppercase">
               {isSystem ? "System Variables (HKLM)" : "User Variables (HKCU)"}
             </h2>
             <span id={`env-pane-${scope}-count`} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] tabular-nums text-zinc-400">
               {entries.length}
             </span>
             {readOnlyHint ? (
-              <span id={`env-pane-${scope}-ro`} className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+              <span id={`env-pane-${scope}-ro`} className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
                 Admin to edit
               </span>
             ) : null}
-          </div>
+          </button>
           <div id={`env-pane-${scope}-actions`} className="flex shrink-0 items-center gap-1">
             <Button
               id={`env-pane-${scope}-regedit`}
@@ -970,7 +1176,7 @@ export function EnvEditor() {
               title={`Open ${regKey} in Registry Editor`}
               onClick={() => void shellOpenRegedit(regKey).catch((c) => report(messageOf(c), true))}
             >
-              <KeyRound id={`env-pane-${scope}-regedit-icon`} className="size-3.5" aria-hidden="true" />
+              <ExternalLink id={`env-pane-${scope}-regedit-icon`} className="size-3.5" aria-hidden="true" />
             </Button>
             <Button
               id={`env-pane-${scope}-add`}
@@ -984,21 +1190,21 @@ export function EnvEditor() {
           </div>
         </div>
 
-        <div id={`env-pane-${scope}-list`} className="min-h-0 flex-1 divide-y divide-zinc-800/70 overflow-y-auto">
+        <div
+          id={`env-pane-${scope}-list`}
+          className={cn("min-h-0 flex-1 divide-y divide-zinc-800/70 overflow-y-auto", collapsed && "hidden")}
+        >
           {entries.length === 0 ? (
             <p id={`env-pane-${scope}-empty`} className="py-10 text-center text-xs text-zinc-500">
               {snapshot ? "No variables match the current filter." : "Loading environment variables..."}
             </p>
           ) : (
             entries.map((entry) => {
-              const key = `${entry.scope}:${entry.name}`;
+              const key = varKey(entry.scope, entry.name);
               const rowId = `env-var-${domKey(entry.scope, entry.name)}`;
-              const isSelected =
-                draft &&
-                !draft.isNew &&
-                draft.scope === entry.scope &&
-                (draft.originalName ?? draft.name).toLowerCase() === entry.name.toLowerCase();
-              const isExpanded = entry.isList && expandedVars.has(key);
+              const isSelected = isDraftOf(entry);
+              const hits = searchHits.get(key) ?? [];
+              const valueHits = hits.filter((hit) => hit.kind !== "name");
 
               return (
                 <div
@@ -1014,43 +1220,24 @@ export function EnvEditor() {
                     onClick={() => selectEntry(entry)}
                     className="flex cursor-pointer items-start gap-2 px-3 py-2"
                   >
-                    {entry.isList ? (
-                      <button
-                        id={`${rowId}-expand`}
-                        type="button"
-                        aria-label={isExpanded ? `Collapse ${entry.name}` : `Expand ${entry.name}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          toggleExpandTree(key);
-                        }}
-                        className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-                      >
-                        {isExpanded ? (
-                          <ChevronDown id={`${rowId}-expand-icon`} className="size-3.5" aria-hidden="true" />
-                        ) : (
-                          <ChevronRight id={`${rowId}-expand-icon`} className="size-3.5" aria-hidden="true" />
-                        )}
-                      </button>
-                    ) : (
-                      <span
-                        id={`${rowId}-dot`}
-                        className={cn(
-                          "mt-1.5 size-2 shrink-0 rounded-full",
-                          entry.singleExists === false
-                            ? "bg-red-400"
-                            : entry.issues.length > 0
-                              ? "bg-amber-400"
-                              : entry.singleExists === true
-                                ? "bg-emerald-400"
-                                : "bg-zinc-600",
-                        )}
-                      />
-                    )}
+                    <span
+                      id={`${rowId}-dot`}
+                      className={cn(
+                        "mt-1.5 size-2 shrink-0 rounded-full",
+                        entry.singleExists === false || entry.issues.includes("missing")
+                          ? "bg-red-400"
+                          : entry.issues.length > 0
+                            ? "bg-amber-400"
+                            : entry.singleExists === true || entry.isList
+                              ? "bg-emerald-400"
+                              : "bg-zinc-600",
+                      )}
+                    />
 
                     <div id={`${rowId}-content`} className="min-w-0 flex-1">
                       <div id={`${rowId}-top`} className="flex flex-wrap items-center gap-1.5">
                         <span id={`${rowId}-name`} className="font-mono text-xs font-semibold text-zinc-100">
-                          {entry.name}
+                          <HighlightedText id={`${rowId}-name-text`} text={entry.name} needle={needle} />
                         </span>
                         {entry.kind === "expandString" ? (
                           <span
@@ -1090,62 +1277,64 @@ export function EnvEditor() {
                           </span>
                         ))}
                       </div>
-                      <p
-                        id={`${rowId}-val`}
-                        className="mt-0.5 truncate font-mono text-xs text-zinc-400"
-                        title={entry.expandedValue}
-                      >
-                        {entry.isList
-                          ? `${entry.items.length} ${entry.items.length === 1 ? "entry" : "entries"} · ${entry.rawValue}`
-                          : entry.rawValue || "(empty)"}
-                      </p>
+                      {valueHits.length === 0 ? (
+                        <p
+                          id={`${rowId}-val`}
+                          className="mt-0.5 truncate font-mono text-xs text-zinc-400"
+                          title={entry.expandedValue}
+                        >
+                          {entry.isList
+                            ? `${entry.items.length} ${entry.items.length === 1 ? "entry" : "entries"} · ${entry.rawValue}`
+                            : entry.rawValue || "(empty)"}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
-                  {isExpanded ? (
-                    <ul id={`${rowId}-tree`} className="mb-2 ml-8 mr-3 flex flex-col gap-1 border-l border-zinc-800 pl-2.5">
-                      {entry.items.map((item: EnvPathItem, idx: number) => (
-                        <li
-                          id={`${rowId}-item-${idx}`}
-                          key={`${idx}-${item.raw}`}
-                          onClick={() => selectEntry(entry)}
-                          className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-0.5 text-xs hover:bg-zinc-800/60"
-                        >
-                          <span
-                            id={`${rowId}-item-${idx}-dot`}
-                            className={cn(
-                              "size-1.5 shrink-0 rounded-full",
-                              item.isEmpty || item.isDuplicate
-                                ? "bg-amber-400"
-                                : item.exists === false
-                                  ? "bg-red-400"
-                                  : item.exists === true
-                                    ? "bg-emerald-400"
-                                    : "bg-zinc-600",
-                            )}
-                          />
-                          <span
-                            id={`${rowId}-item-${idx}-text`}
-                            className={cn(
-                              "min-w-0 flex-1 truncate font-mono",
-                              item.exists === false ? "text-red-300" : "text-zinc-300",
-                            )}
-                            title={item.expanded !== item.raw ? `Expanded: ${item.expanded}` : item.raw}
+                  {valueHits.length > 0 ? (
+                    <ul id={`${rowId}-hits`} className="mb-2 ml-7 mr-2 flex flex-col gap-0.5 border-l border-zinc-800 pl-2">
+                      {valueHits.slice(0, MAX_INLINE_HITS).map((hit, hitIdx) => {
+                        const hitId = `${rowId}-hit-${hitIdx}`;
+                        const shown = hit.rawMatch ? hit.raw : hit.expanded;
+                        return (
+                          <li id={hitId} key={`${hit.kind}-${hit.index ?? "v"}`}>
+                            <button
+                              id={`${hitId}-btn`}
+                              type="button"
+                              onClick={() => openHit(entry, hit)}
+                              title={hit.expanded !== hit.raw ? `Expanded: ${hit.expanded}` : hit.raw}
+                              className="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs hover:bg-zinc-800/70"
+                            >
+                              <span
+                                id={`${hitId}-where`}
+                                className="w-9 shrink-0 text-right text-[10px] tabular-nums text-zinc-500"
+                              >
+                                {hit.kind === "item" && hit.index !== null ? `#${hit.index + 1}` : "Value"}
+                              </span>
+                              <span id={`${hitId}-text`} className="min-w-0 flex-1 truncate font-mono text-zinc-300">
+                                {hit.rawMatch ? null : (
+                                  <span id={`${hitId}-arrow`} className="text-zinc-500">
+                                    →{" "}
+                                  </span>
+                                )}
+                                <HighlightedText id={`${hitId}-hl`} text={shown || "(empty)"} needle={needle} />
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                      {valueHits.length > MAX_INLINE_HITS ? (
+                        <li id={`${rowId}-hits-more`}>
+                          <button
+                            id={`${rowId}-hits-more-btn`}
+                            type="button"
+                            onClick={() => openHit(entry, valueHits[MAX_INLINE_HITS])}
+                            className="px-1.5 py-0.5 text-[11px] text-sky-400 hover:text-sky-300"
                           >
-                            {item.isEmpty ? "(empty entry)" : item.raw}
-                          </span>
-                          {item.isDuplicate ? (
-                            <span id={`${rowId}-item-${idx}-dup`} className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-300">
-                              Dup
-                            </span>
-                          ) : null}
-                          {item.exists === false ? (
-                            <span id={`${rowId}-item-${idx}-miss`} className="rounded bg-red-500/15 px-1 text-[10px] text-red-300">
-                              Missing
-                            </span>
-                          ) : null}
+                            +{valueHits.length - MAX_INLINE_HITS} more matches
+                          </button>
                         </li>
-                      ))}
+                      ) : null}
                     </ul>
                   ) : null}
                 </div>
@@ -1280,13 +1469,42 @@ export function EnvEditor() {
         </div>
       ) : null}
 
+      {showPresets && draft && draftDirty ? (
+        <div
+          id="env-editor-unsaved-banner"
+          className="flex flex-wrap items-center gap-3 border-b border-amber-900/60 bg-amber-950/30 px-4 py-2 text-sm text-amber-200"
+        >
+          <AlertTriangle id="env-editor-unsaved-banner-icon" className="size-4 shrink-0" aria-hidden="true" />
+          <span id="env-editor-unsaved-banner-text" className="flex-1">
+            {draft.scope === "system" ? "System" : "User"} variable {draft.name.trim() || "(unnamed)"} has unsaved
+            changes. Nothing is written to the registry until you save.
+            {pendingPathDraft ? " The statuses and Add buttons below use your unsaved Path edits." : ""}
+          </span>
+          <Button id="env-editor-unsaved-review" variant="ghost" size="sm" onClick={() => setShowPresets(false)}>
+            Review
+          </Button>
+          <Button
+            id="env-editor-unsaved-discard"
+            variant="outline"
+            size="sm"
+            disabled={saving}
+            onClick={() => setDraft(selectedEntry ? draftFromEntry(selectedEntry) : null)}
+          >
+            Discard
+          </Button>
+          <Button id="env-editor-unsaved-save" variant="primary" size="sm" disabled={saving} onClick={() => void saveDraft()}>
+            {saving ? "Saving..." : "Save"}
+          </Button>
+        </div>
+      ) : null}
+
       {showPresets ? (
         <PathPresetPanel
           snapshot={snapshot}
           saving={saving}
           findOnPath={findOnPath}
-          onAdd={(dir, label) => void appendToUserPath([dir], label)}
-          onBrowse={() => void browseAndAppend()}
+          onAdd={(scope, dir, label) => void appendToPath(scope, [dir], label)}
+          onBrowse={(scope) => void browseAndAppend(scope)}
           onClose={() => setShowPresets(false)}
           onError={reportError}
         />
@@ -1340,8 +1558,8 @@ export function EnvEditor() {
         id="env-editor-body"
         className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3", showPresets && "hidden")}
       >
-        <div id="env-editor-controls" className={cn("flex flex-wrap items-center gap-2", draft && "hidden")}>
-          <div id="env-editor-search-wrap" className="relative w-72">
+        <div id="env-editor-controls" className="flex flex-wrap items-center gap-2">
+          <div id="env-editor-search-wrap" className="relative w-96 max-w-full">
             <Search
               id="env-editor-search-icon"
               className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-zinc-500"
@@ -1350,16 +1568,39 @@ export function EnvEditor() {
             <input
               id="env-editor-search"
               value={filterText}
-              placeholder="Filter variables or values"
+              placeholder="Search names, values and PATH entries"
               onChange={(event) => setFilterText(event.target.value)}
-              className={cn(INPUT, "w-full pl-8")}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setFilterText("");
+                }
+              }}
+              className={cn(INPUT, "w-full pr-8 pl-8")}
             />
+            {filterText ? (
+              <button
+                id="env-editor-search-clear"
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setFilterText("")}
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+              >
+                <X id="env-editor-search-clear-icon" className="size-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
+
+          {searchSummary && viewMode !== "effective" ? (
+            <span id="env-editor-search-summary" className="text-xs text-zinc-400">
+              {searchSummary.matches} {searchSummary.matches === 1 ? "match" : "matches"} in {searchSummary.variables}{" "}
+              {searchSummary.variables === 1 ? "variable" : "variables"}
+            </span>
+          ) : null}
 
           <div id="env-editor-views" className="flex items-center rounded-md border border-zinc-800 bg-zinc-900/60 p-0.5 text-xs">
             {(
               [
-                { id: "split", label: "Split" },
+                { id: "split", label: "Both" },
                 { id: "user", label: "User" },
                 { id: "system", label: "System" },
                 { id: "effective", label: "Effective PATH" },
@@ -1412,7 +1653,7 @@ export function EnvEditor() {
         {viewMode === "effective" ? (
           <div
             id="env-effective-view"
-            className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden", draft && "hidden")}
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden"
           >
             <div
               id="env-where-card"
@@ -1591,435 +1832,532 @@ export function EnvEditor() {
             </div>
           </div>
         ) : (
-          <div id="env-panes" className={cn("flex min-h-0 flex-1 flex-col gap-3 lg:flex-row", draft && "hidden")}>
-            {viewMode === "split" || viewMode === "system"
-              ? renderScopePane("system", systemFiltered, snapshot?.systemRegistryKey ?? "")
-              : null}
-            {viewMode === "split" || viewMode === "user"
-              ? renderScopePane("user", userFiltered, snapshot?.userRegistryKey ?? "")
-              : null}
-          </div>
-        )}
-
-        {draft ? (
           <div
-            id="env-editor-drawer"
-            className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 p-3.5"
+            id="env-split"
+            style={{ "--env-list-width": `${listWidth}px` } as CSSProperties}
+            className={cn("flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-0", listDragging && "select-none")}
           >
-            <div id="env-drawer-top" className="flex flex-wrap items-center justify-between gap-2">
-              <div id="env-drawer-fields" className="flex flex-wrap items-center gap-2">
-                {draft.isNew ? (
-                  <div id="env-drawer-scope-group" className="flex rounded-md border border-zinc-700 bg-zinc-950 p-0.5 text-xs">
-                    {(["user", "system"] as const).map((sc) => (
-                      <button
-                        id={`env-drawer-scope-${sc}`}
-                        key={sc}
-                        type="button"
-                        onClick={() => setDraft({ ...draft, scope: sc })}
-                        className={cn(
-                          "rounded px-2 py-1",
-                          draft.scope === sc ? "bg-zinc-800 font-medium text-zinc-100" : "text-zinc-400",
-                        )}
-                      >
-                        {sc === "user" ? "User" : "System"}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <span
-                    id="env-drawer-scope-badge"
-                    className={cn(
-                      "rounded px-2 py-1 text-xs font-medium",
-                      draft.scope === "system" ? "bg-zinc-800 text-zinc-200" : "bg-sky-500/15 text-sky-300",
-                    )}
-                  >
-                    {draft.scope === "system" ? "System" : "User"}
-                  </span>
+            <aside
+              id="env-panes"
+              className="flex min-h-0 flex-col gap-2 lg:w-(--env-list-width) lg:shrink-0 max-lg:max-h-[45%]"
+            >
+              {viewMode === "split" || viewMode === "system"
+                ? renderScopePane("system", systemFiltered, snapshot?.systemRegistryKey ?? "")
+                : null}
+              {viewMode === "split" || viewMode === "user"
+                ? renderScopePane("user", userFiltered, snapshot?.userRegistryKey ?? "")
+                : null}
+            </aside>
+
+            <div
+              id="env-split-resize"
+              aria-label="Resize variable list"
+              title="Drag to resize. Double-click to reset."
+              {...listResizeHandle}
+              className="group hidden w-3 shrink-0 cursor-col-resize touch-none justify-center focus-visible:outline focus-visible:outline-sky-500 lg:flex"
+            >
+              <span
+                id="env-split-resize-grip"
+                className={cn(
+                  "pointer-events-none w-px transition-colors group-hover:bg-sky-500 group-focus-visible:bg-sky-500",
+                  listDragging ? "bg-sky-500" : "bg-zinc-800",
                 )}
-
-                <input
-                  id="env-drawer-name"
-                  value={draft.name}
-                  placeholder="VARIABLE_NAME"
-                  onChange={(e) => {
-                    const nextName = e.target.value;
-                    setDraft((cur) =>
-                      cur
-                        ? {
-                            ...cur,
-                            name: nextName,
-                            listMode: cur.listMode || shouldUseListMode(nextName, cur.rawValue),
-                          }
-                        : cur,
-                    );
-                  }}
-                  className={cn(INPUT, "w-56 font-mono font-semibold")}
-                />
-
-                <select
-                  id="env-drawer-kind"
-                  value={draft.kind}
-                  aria-label="Registry value type"
-                  onChange={(e) => setDraft({ ...draft, kind: e.target.value as EnvValueKind })}
-                  className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100"
-                >
-                  <option id="env-drawer-kind-sz" value="string">
-                    REG_SZ
-                  </option>
-                  <option id="env-drawer-kind-expand" value="expandString">
-                    REG_EXPAND_SZ
-                  </option>
-                </select>
-
-                <button
-                  id="env-drawer-mode-toggle"
-                  type="button"
-                  onClick={() =>
-                    setDraft((cur) =>
-                      cur
-                        ? cur.listMode
-                          ? { ...cur, listMode: false, rawValue: cur.listRows.join(";") }
-                          : { ...cur, listMode: true, listRows: splitListRows(cur.rawValue) }
-                        : cur,
-                    )
-                  }
-                  className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-800"
-                >
-                  {draft.listMode ? "Switch to Raw Text" : "Switch to List View"}
-                </button>
-              </div>
-
-              <div id="env-drawer-actions" className="flex items-center gap-1.5">
-                <Button
-                  id="env-drawer-copy"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    void navigator.clipboard
-                      .writeText(draftValue)
-                      .then(() => report(`Copied ${draft.name || "value"} to clipboard.`))
-                      .catch((c) => report(messageOf(c), true))
-                  }
-                >
-                  <Copy id="env-drawer-copy-icon" className="size-3.5" aria-hidden="true" />
-                  Copy
-                </Button>
-                {!draft.isNew ? (
-                  <Button
-                    id="env-drawer-delete"
-                    variant={armed === `del-${draft.scope}-${draft.originalName}` ? "destructive" : "outline"}
-                    size="sm"
-                    disabled={saving}
-                    onClick={() =>
-                      confirm(`del-${draft.scope}-${draft.originalName}`, () => void handleDeleteDraft())
-                    }
-                  >
-                    <Trash2 id="env-drawer-delete-icon" className="size-3.5" aria-hidden="true" />
-                    {armed === `del-${draft.scope}-${draft.originalName}` ? "Confirm Delete" : "Delete"}
-                  </Button>
-                ) : null}
-                {draftDirty && !saving ? (
-                  <span id="env-drawer-unsaved" className="text-xs text-amber-300">
-                    Unsaved changes
-                  </span>
-                ) : null}
-                <Button
-                  id="env-drawer-save"
-                  variant="primary"
-                  size="sm"
-                  disabled={saving || !draftDirty}
-                  title={draftDirty ? undefined : "No changes to save"}
-                  onClick={() => void saveDraft()}
-                >
-                  {saving ? "Saving..." : "Save"}
-                </Button>
-                <Button id="env-drawer-close" variant="ghost" size="sm" onClick={() => setDraft(null)} title="Close editor">
-                  <X id="env-drawer-close-icon" className="size-4" aria-hidden="true" />
-                </Button>
-              </div>
+              />
             </div>
 
-            {draftShouldSuggestExpand ? (
-              <div
-                id="env-drawer-expand-hint"
-                className="flex items-center justify-between gap-2 rounded-md border border-sky-800/60 bg-sky-950/30 px-3 py-1.5 text-xs text-sky-200"
-              >
-                <span id="env-drawer-expand-hint-text" className="flex items-center gap-1.5">
-                  <AlertTriangle id="env-drawer-expand-hint-icon" className="size-3.5 shrink-0" aria-hidden="true" />
-                  This value contains %VAR% references but is stored as REG_SZ. Windows only expands variables inside
-                  REG_EXPAND_SZ.
-                </span>
-                <Button
-                  id="env-drawer-convert-expand"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDraft({ ...draft, kind: "expandString" })}
+            <div id="env-detail" className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {draft ? (
+                <div
+                  id="env-editor-drawer"
+                  className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 p-3.5"
                 >
-                  <Sparkles id="env-drawer-convert-expand-icon" className="size-3.5" aria-hidden="true" />
-                  Convert to REG_EXPAND_SZ
-                </Button>
-              </div>
-            ) : null}
-
-            {draft.listMode ? (
-              <div id="env-drawer-list-wrap" className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-                <div id="env-drawer-list-toolbar" className="flex flex-wrap items-center gap-1.5">
-                  <Button id="env-drawer-add-folder" variant="outline" size="sm" onClick={() => void addBrowseRow(true)}>
-                    <Plus id="env-drawer-add-folder-icon" className="size-3.5" aria-hidden="true" />
-                    Add Folder
-                  </Button>
-                  <Button id="env-drawer-add-file" variant="outline" size="sm" onClick={() => void addBrowseRow(false)}>
-                    Add File
-                  </Button>
-                  <Button
-                    id="env-drawer-add-row"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDraft({ ...draft, listRows: [...draft.listRows, ""] })}
-                  >
-                    Add Blank Row
-                  </Button>
-                  <div id="env-drawer-cleanup-btns" className="ml-auto flex flex-wrap items-center gap-1.5">
-                    <Button id="env-drawer-dedup" variant="ghost" size="sm" onClick={removeDuplicatesInDraft}>
-                      Remove Duplicates
-                    </Button>
-                    <Button id="env-drawer-clean-empty" variant="ghost" size="sm" onClick={removeEmptyInDraft}>
-                      Remove Empty
-                    </Button>
-                    {selectedEntry?.issues.includes("missing") ? (
-                      <Button
-                        id="env-drawer-clean-missing"
-                        variant={armed === "clean-missing" ? "destructive" : "ghost"}
-                        size="sm"
-                        onClick={() => confirm("clean-missing", removeMissingInDraft)}
-                      >
-                        {armed === "clean-missing" ? "Confirm Remove Missing" : "Remove Missing"}
-                      </Button>
-                    ) : null}
-                    <Button id="env-drawer-sort" variant="ghost" size="sm" onClick={sortDraftRows}>
-                      Sort A–Z
-                    </Button>
-                  </div>
-                </div>
-
-                {reorderLocked ? (
-                  <div
-                    id="env-drawer-sort-note"
-                    className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/50 px-2.5 py-1 text-xs text-zinc-400"
-                  >
-                    <span id="env-drawer-sort-note-text">
-                      Sorted view only. PATH order is unchanged. Clear the sort to drag or move rows.
-                    </span>
-                    <Button id="env-drawer-sort-clear" variant="ghost" size="sm" onClick={() => setRowSort(null)}>
-                      Clear Sort
-                    </Button>
-                  </div>
-                ) : null}
-
-                <div id="env-drawer-rows" className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                  <div
-                    id="env-drawer-rows-head"
-                    className="sticky top-0 z-10 flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium tracking-wide text-zinc-500 uppercase"
-                  >
-                    <span id="env-drawer-rows-head-grip" className="w-3.5 shrink-0" />
-                    <span id="env-drawer-rows-head-dot" className="w-2 shrink-0" />
-                    {(
-                      [
-                        { key: "index", label: "#", className: "w-8" },
-                        { key: "issue", label: "Issue", className: "w-36" },
-                        { key: "name", label: "Name", className: "min-w-0 flex-1" },
-                      ] as const
-                    ).map((col) => {
-                      const active = rowSort?.key === col.key;
-                      const SortIcon = !active ? ArrowUpDown : rowSort.dir === "asc" ? ArrowUp : ArrowDown;
-                      return (
-                        <button
-                          id={`env-drawer-rows-head-${col.key}`}
-                          key={col.key}
-                          type="button"
-                          aria-sort={active ? (rowSort.dir === "asc" ? "ascending" : "descending") : "none"}
-                          title={
-                            col.key === "issue"
-                              ? "Sort by issue, then name A–Z"
-                              : col.key === "name"
-                                ? "Sort by name"
-                                : "Sort by PATH order"
-                          }
-                          onClick={() => toggleRowSort(col.key)}
+                  <div id="env-drawer-top" className="flex flex-wrap items-center justify-between gap-2">
+                    <div id="env-drawer-fields" className="flex flex-wrap items-center gap-2">
+                      {draft.isNew ? (
+                        <div id="env-drawer-scope-group" className="flex rounded-md border border-zinc-700 bg-zinc-950 p-0.5 text-xs">
+                          {(["user", "system"] as const).map((sc) => (
+                            <button
+                              id={`env-drawer-scope-${sc}`}
+                              key={sc}
+                              type="button"
+                              onClick={() => setDraft({ ...draft, scope: sc })}
+                              className={cn(
+                                "rounded px-2 py-1",
+                                draft.scope === sc ? "bg-zinc-800 font-medium text-zinc-100" : "text-zinc-400",
+                              )}
+                            >
+                              {sc === "user" ? "User" : "System"}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span
+                          id="env-drawer-scope-badge"
                           className={cn(
-                            "flex shrink-0 items-center gap-1 text-left uppercase hover:text-zinc-200",
-                            col.className,
-                            active && "text-sky-300",
+                            "rounded px-2 py-1 text-xs font-medium",
+                            draft.scope === "system" ? "bg-zinc-800 text-zinc-200" : "bg-sky-500/15 text-sky-300",
                           )}
                         >
-                          <span id={`env-drawer-rows-head-${col.key}-label`}>{col.label}</span>
-                          <SortIcon
-                            id={`env-drawer-rows-head-${col.key}-icon`}
-                            className={cn("size-3", !active && "opacity-40")}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      );
-                    })}
+                          {draft.scope === "system" ? "System" : "User"}
+                        </span>
+                      )}
+
+                      <input
+                        id="env-drawer-name"
+                        value={draft.name}
+                        placeholder="VARIABLE_NAME"
+                        onChange={(e) => {
+                          const nextName = e.target.value;
+                          setDraft((cur) =>
+                            cur
+                              ? {
+                                  ...cur,
+                                  name: nextName,
+                                  listMode: cur.listMode || shouldUseListMode(nextName, cur.rawValue),
+                                }
+                              : cur,
+                          );
+                        }}
+                        className={cn(INPUT, "w-56 font-mono font-semibold")}
+                      />
+
+                      <select
+                        id="env-drawer-kind"
+                        value={draft.kind}
+                        aria-label="Registry value type"
+                        onChange={(e) => setDraft({ ...draft, kind: e.target.value as EnvValueKind })}
+                        className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 font-mono text-xs text-zinc-100"
+                      >
+                        <option id="env-drawer-kind-sz" value="string">
+                          REG_SZ
+                        </option>
+                        <option id="env-drawer-kind-expand" value="expandString">
+                          REG_EXPAND_SZ
+                        </option>
+                      </select>
+
+                      <button
+                        id="env-drawer-mode-toggle"
+                        type="button"
+                        onClick={() =>
+                          setDraft((cur) =>
+                            cur
+                              ? cur.listMode
+                                ? { ...cur, listMode: false, rawValue: cur.listRows.join(";") }
+                                : { ...cur, listMode: true, listRows: splitListRows(cur.rawValue) }
+                              : cur,
+                          )
+                        }
+                        className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                      >
+                        {draft.listMode ? "Switch to Raw Text" : "Switch to List View"}
+                      </button>
+                    </div>
+
+                    <div id="env-drawer-actions" className="flex items-center gap-1.5">
+                      <Button
+                        id="env-drawer-copy"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          void navigator.clipboard
+                            .writeText(draftValue)
+                            .then(() => report(`Copied ${draft.name || "value"} to clipboard.`))
+                            .catch((c) => report(messageOf(c), true))
+                        }
+                      >
+                        <Copy id="env-drawer-copy-icon" className="size-3.5" aria-hidden="true" />
+                        Copy
+                      </Button>
+                      {!draft.isNew ? (
+                        <Button
+                          id="env-drawer-delete"
+                          variant={armed === `del-${draft.scope}-${draft.originalName}` ? "destructive" : "outline"}
+                          size="sm"
+                          disabled={saving}
+                          onClick={() =>
+                            confirm(`del-${draft.scope}-${draft.originalName}`, () => void handleDeleteDraft())
+                          }
+                        >
+                          <Trash2 id="env-drawer-delete-icon" className="size-3.5" aria-hidden="true" />
+                          {armed === `del-${draft.scope}-${draft.originalName}` ? "Confirm Delete" : "Delete"}
+                        </Button>
+                      ) : null}
+                      {draftDirty && !saving ? (
+                        <span id="env-drawer-unsaved" className="text-xs text-amber-300">
+                          Unsaved changes
+                        </span>
+                      ) : null}
+                      <Button
+                        id="env-drawer-save"
+                        variant="primary"
+                        size="sm"
+                        disabled={saving || !draftDirty}
+                        title={draftDirty ? undefined : "No changes to save"}
+                        onClick={() => void saveDraft()}
+                      >
+                        {saving ? "Saving..." : "Save"}
+                      </Button>
+                      <Button id="env-drawer-close" variant="ghost" size="sm" onClick={() => setDraft(null)} title="Close editor">
+                        <X id="env-drawer-close-icon" className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </div>
 
-                  {sortedDraftRows.map(({ row, index: idx, expanded, hasTokens, issues, exists }) => {
-                    return (
-                      <div
-                        id={`env-drawer-row-${idx}`}
-                        key={`${idx}-${draft.name}`}
-                        draggable={!reorderLocked}
-                        onDragStart={() => setDragIndex(idx)}
-                        onDragOver={(event: DragEvent) => event.preventDefault()}
-                        onDrop={() => {
-                          if (dragIndex !== null) {
-                            moveListRow(dragIndex, idx);
-                          }
-                          setDragIndex(null);
-                        }}
-                        onDragEnd={() => setDragIndex(null)}
-                        className="flex flex-col gap-0.5 rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1"
+                  {draftShouldSuggestExpand ? (
+                    <div
+                      id="env-drawer-expand-hint"
+                      className="flex items-center justify-between gap-2 rounded-md border border-sky-800/60 bg-sky-950/30 px-3 py-1.5 text-xs text-sky-200"
+                    >
+                      <span id="env-drawer-expand-hint-text" className="flex items-center gap-1.5">
+                        <AlertTriangle id="env-drawer-expand-hint-icon" className="size-3.5 shrink-0" aria-hidden="true" />
+                        This value contains %VAR% references but is stored as REG_SZ. Windows only expands variables inside
+                        REG_EXPAND_SZ.
+                      </span>
+                      <Button
+                        id="env-drawer-convert-expand"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDraft({ ...draft, kind: "expandString" })}
                       >
-                        <div id={`env-drawer-row-${idx}-main`} className="flex items-center gap-1.5">
-                          <GripVertical
-                            id={`env-drawer-row-${idx}-grip`}
-                            className={cn(
-                              "size-3.5 shrink-0 text-zinc-600",
-                              reorderLocked ? "cursor-not-allowed opacity-30" : "cursor-grab",
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span
-                            id={`env-drawer-row-${idx}-dot`}
-                            className={cn(
-                              "size-2 shrink-0 rounded-full",
-                              issues.includes("missing")
-                                ? "bg-red-400"
-                                : issues.length > 0
-                                  ? "bg-amber-400"
-                                  : exists === true
-                                    ? "bg-emerald-400"
-                                    : "bg-zinc-600",
-                            )}
-                          />
-                          <span
-                            id={`env-drawer-row-${idx}-index`}
-                            className="w-8 shrink-0 text-[11px] tabular-nums text-zinc-500"
+                        <Sparkles id="env-drawer-convert-expand-icon" className="size-3.5" aria-hidden="true" />
+                        Convert to REG_EXPAND_SZ
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {draft.listMode ? (
+                    <div id="env-drawer-list-wrap" className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+                      <div id="env-drawer-list-toolbar" className="flex flex-wrap items-center gap-1.5">
+                        <Button id="env-drawer-add-folder" variant="outline" size="sm" onClick={() => void addBrowseRow(true)}>
+                          <Plus id="env-drawer-add-folder-icon" className="size-3.5" aria-hidden="true" />
+                          Add Folder
+                        </Button>
+                        <Button id="env-drawer-add-file" variant="outline" size="sm" onClick={() => void addBrowseRow(false)}>
+                          Add File
+                        </Button>
+                        <Button
+                          id="env-drawer-add-row"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDraft({ ...draft, listRows: [...draft.listRows, ""] })}
+                        >
+                          Add Blank Row
+                        </Button>
+                        {needle ? (
+                          <div
+                            id="env-drawer-matches"
+                            className="flex items-center gap-0.5 rounded-md border border-amber-800/60 bg-amber-950/20 py-0.5 pr-0.5 pl-2 text-xs text-amber-200"
                           >
-                            {idx + 1}
-                          </span>
-                          <div id={`env-drawer-row-${idx}-issues`} className="flex w-36 shrink-0 flex-wrap gap-1">
-                            {issues.length === 0 ? (
-                              <span id={`env-drawer-row-${idx}-issue-none`} className="text-[10px] text-zinc-600">
-                                —
-                              </span>
-                            ) : (
-                              issues.map((issue) => (
-                                <span
-                                  id={`env-drawer-row-${idx}-issue-${issue}`}
-                                  key={issue}
-                                  title={ROW_ISSUE_META[issue].title}
-                                  className={cn("rounded px-1.5 py-0.5 text-[10px]", ROW_ISSUE_META[issue].className)}
-                                >
-                                  {ROW_ISSUE_META[issue].label}
-                                </span>
-                              ))
-                            )}
-                          </div>
-                          <input
-                            id={`env-drawer-row-${idx}-input`}
-                            value={row}
-                            placeholder="C:\Path\To\Folder"
-                            onChange={(e) => updateListRow(idx, e.target.value)}
-                            className="h-7 min-w-0 flex-1 bg-transparent font-mono text-xs text-zinc-100 focus:outline-none"
-                          />
-                          <Button
-                            id={`env-drawer-row-${idx}-up`}
-                            variant="ghost"
-                            size="sm"
-                            disabled={reorderLocked || idx === 0}
-                            onClick={() => moveListRow(idx, idx - 1)}
-                            title="Move up"
-                          >
-                            <ArrowUp id={`env-drawer-row-${idx}-up-icon`} className="size-3" aria-hidden="true" />
-                          </Button>
-                          <Button
-                            id={`env-drawer-row-${idx}-down`}
-                            variant="ghost"
-                            size="sm"
-                            disabled={reorderLocked || idx === draft.listRows.length - 1}
-                            onClick={() => moveListRow(idx, idx + 1)}
-                            title="Move down"
-                          >
-                            <ArrowDown id={`env-drawer-row-${idx}-down-icon`} className="size-3" aria-hidden="true" />
-                          </Button>
-                          {expanded.trim() ? (
+                            <span id="env-drawer-matches-count" className="pr-1 tabular-nums">
+                              {drawerMatchIndices.length === 0
+                                ? "No matching rows"
+                                : `${focusRow && drawerMatchIndices.includes(focusRow.index) ? drawerMatchIndices.indexOf(focusRow.index) + 1 : "–"} / ${drawerMatchIndices.length} rows match`}
+                            </span>
                             <Button
-                              id={`env-drawer-row-${idx}-reveal`}
+                              id="env-drawer-matches-prev"
                               variant="ghost"
                               size="sm"
-                              title="Reveal in Explorer"
-                              onClick={() => void revealPath(expanded).catch((c) => report(messageOf(c), true))}
+                              title="Previous match"
+                              disabled={drawerMatchIndices.length === 0}
+                              onClick={() => stepDrawerMatch(-1)}
                             >
-                              <FolderOpen id={`env-drawer-row-${idx}-reveal-icon`} className="size-3" aria-hidden="true" />
+                              <ArrowUp id="env-drawer-matches-prev-icon" className="size-3" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              id="env-drawer-matches-next"
+                              variant="ghost"
+                              size="sm"
+                              title="Next match"
+                              disabled={drawerMatchIndices.length === 0}
+                              onClick={() => stepDrawerMatch(1)}
+                            >
+                              <ArrowDown id="env-drawer-matches-next-icon" className="size-3" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        ) : null}
+                        <div id="env-drawer-cleanup-btns" className="ml-auto flex flex-wrap items-center gap-1.5">
+                          <Button id="env-drawer-dedup" variant="ghost" size="sm" onClick={removeDuplicatesInDraft}>
+                            Remove Duplicates
+                          </Button>
+                          <Button id="env-drawer-clean-empty" variant="ghost" size="sm" onClick={removeEmptyInDraft}>
+                            Remove Empty
+                          </Button>
+                          {selectedEntry?.issues.includes("missing") ? (
+                            <Button
+                              id="env-drawer-clean-missing"
+                              variant={armed === "clean-missing" ? "destructive" : "ghost"}
+                              size="sm"
+                              onClick={() => confirm("clean-missing", removeMissingInDraft)}
+                            >
+                              {armed === "clean-missing" ? "Confirm Remove Missing" : "Remove Missing"}
                             </Button>
                           ) : null}
-                          <Button
-                            id={`env-drawer-row-${idx}-remove`}
-                            variant="ghost"
-                            size="sm"
-                            title="Remove row"
-                            onClick={() => removeListRow(idx)}
-                          >
-                            <Trash2 id={`env-drawer-row-${idx}-remove-icon`} className="size-3 text-zinc-400" aria-hidden="true" />
+                          <Button id="env-drawer-sort" variant="ghost" size="sm" onClick={sortDraftRows}>
+                            Sort A–Z
                           </Button>
                         </div>
-                        {hasTokens ? (
-                          <p id={`env-drawer-row-${idx}-expanded`} className="pl-7 font-mono text-[11px] text-zinc-500">
-                            → {expanded}
-                          </p>
+                      </div>
+
+                      {reorderLocked ? (
+                        <div
+                          id="env-drawer-sort-note"
+                          className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/50 px-2.5 py-1 text-xs text-zinc-400"
+                        >
+                          <span id="env-drawer-sort-note-text">
+                            Sorted view only. PATH order is unchanged. Clear the sort to drag or move rows.
+                          </span>
+                          <Button id="env-drawer-sort-clear" variant="ghost" size="sm" onClick={() => setRowSort(null)}>
+                            Clear Sort
+                          </Button>
+                        </div>
+                      ) : null}
+
+                      <div id="env-drawer-rows" className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+                        <div
+                          id="env-drawer-rows-head"
+                          className="sticky top-0 z-10 flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium tracking-wide text-zinc-500 uppercase"
+                        >
+                          <span id="env-drawer-rows-head-grip" className="w-3.5 shrink-0" />
+                          <span id="env-drawer-rows-head-dot" className="w-2 shrink-0" />
+                          {(
+                            [
+                              { key: "index", label: "#", className: "w-8" },
+                              { key: "issue", label: "Issue", className: "w-36" },
+                              { key: "name", label: "Name", className: "min-w-0 flex-1" },
+                            ] as const
+                          ).map((col) => {
+                            const active = rowSort?.key === col.key;
+                            const SortIcon = !active ? ArrowUpDown : rowSort.dir === "asc" ? ArrowUp : ArrowDown;
+                            return (
+                              <button
+                                id={`env-drawer-rows-head-${col.key}`}
+                                key={col.key}
+                                type="button"
+                                aria-sort={active ? (rowSort.dir === "asc" ? "ascending" : "descending") : "none"}
+                                title={
+                                  col.key === "issue"
+                                    ? "Sort by issue, then name A–Z"
+                                    : col.key === "name"
+                                      ? "Sort by name"
+                                      : "Sort by PATH order"
+                                }
+                                onClick={() => toggleRowSort(col.key)}
+                                className={cn(
+                                  "flex shrink-0 items-center gap-1 text-left uppercase hover:text-zinc-200",
+                                  col.className,
+                                  active && "text-sky-300",
+                                )}
+                              >
+                                <span id={`env-drawer-rows-head-${col.key}-label`}>{col.label}</span>
+                                <SortIcon
+                                  id={`env-drawer-rows-head-${col.key}-icon`}
+                                  className={cn("size-3", !active && "opacity-40")}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {sortedDraftRows.map((draftRow) => {
+                          const { row, index: idx, expanded, hasTokens, issues, exists } = draftRow;
+                          const isMatch = rowMatchesSearch(draftRow);
+                          const isFocused = focusRow?.index === idx;
+                          return (
+                            <div
+                              id={`env-drawer-row-${idx}`}
+                              key={`${idx}-${draft.name}`}
+                              draggable={!reorderLocked}
+                              onDragStart={() => setDragIndex(idx)}
+                              onDragOver={(event: DragEvent) => event.preventDefault()}
+                              onDrop={() => {
+                                if (dragIndex !== null) {
+                                  moveListRow(dragIndex, idx);
+                                }
+                                setDragIndex(null);
+                              }}
+                              onDragEnd={() => setDragIndex(null)}
+                              className={cn(
+                                "flex flex-col gap-0.5 rounded-md border px-2 py-1 transition-colors",
+                                isMatch ? "border-amber-700/60 bg-amber-950/20" : "border-zinc-800 bg-zinc-950/70",
+                                isFocused && "ring-2 ring-sky-500",
+                              )}
+                            >
+                              <div id={`env-drawer-row-${idx}-main`} className="flex items-center gap-1.5">
+                                <GripVertical
+                                  id={`env-drawer-row-${idx}-grip`}
+                                  className={cn(
+                                    "size-3.5 shrink-0 text-zinc-600",
+                                    reorderLocked ? "cursor-not-allowed opacity-30" : "cursor-grab",
+                                  )}
+                                  aria-hidden="true"
+                                />
+                                <span
+                                  id={`env-drawer-row-${idx}-dot`}
+                                  className={cn(
+                                    "size-2 shrink-0 rounded-full",
+                                    issues.includes("missing")
+                                      ? "bg-red-400"
+                                      : issues.length > 0
+                                        ? "bg-amber-400"
+                                        : exists === true
+                                          ? "bg-emerald-400"
+                                          : "bg-zinc-600",
+                                  )}
+                                />
+                                <span
+                                  id={`env-drawer-row-${idx}-index`}
+                                  className="w-8 shrink-0 text-[11px] tabular-nums text-zinc-500"
+                                >
+                                  {idx + 1}
+                                </span>
+                                <div id={`env-drawer-row-${idx}-issues`} className="flex w-36 shrink-0 flex-wrap gap-1">
+                                  {issues.length === 0 ? (
+                                    <span id={`env-drawer-row-${idx}-issue-none`} className="text-[10px] text-zinc-600">
+                                      —
+                                    </span>
+                                  ) : (
+                                    issues.map((issue) => (
+                                      <span
+                                        id={`env-drawer-row-${idx}-issue-${issue}`}
+                                        key={issue}
+                                        title={ROW_ISSUE_META[issue].title}
+                                        className={cn("rounded px-1.5 py-0.5 text-[10px]", ROW_ISSUE_META[issue].className)}
+                                      >
+                                        {ROW_ISSUE_META[issue].label}
+                                      </span>
+                                    ))
+                                  )}
+                                </div>
+                                <input
+                                  id={`env-drawer-row-${idx}-input`}
+                                  value={row}
+                                  placeholder="C:\Path\To\Folder"
+                                  onChange={(e) => updateListRow(idx, e.target.value)}
+                                  className="h-7 min-w-0 flex-1 bg-transparent font-mono text-xs text-zinc-100 focus:outline-none"
+                                />
+                                <Button
+                                  id={`env-drawer-row-${idx}-up`}
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={reorderLocked || idx === 0}
+                                  onClick={() => moveListRow(idx, idx - 1)}
+                                  title="Move up"
+                                >
+                                  <ArrowUp id={`env-drawer-row-${idx}-up-icon`} className="size-3" aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  id={`env-drawer-row-${idx}-down`}
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={reorderLocked || idx === draft.listRows.length - 1}
+                                  onClick={() => moveListRow(idx, idx + 1)}
+                                  title="Move down"
+                                >
+                                  <ArrowDown id={`env-drawer-row-${idx}-down-icon`} className="size-3" aria-hidden="true" />
+                                </Button>
+                                {expanded.trim() ? (
+                                  <Button
+                                    id={`env-drawer-row-${idx}-reveal`}
+                                    variant="ghost"
+                                    size="sm"
+                                    title="Reveal in Explorer"
+                                    onClick={() => void revealPath(expanded).catch((c) => report(messageOf(c), true))}
+                                  >
+                                    <FolderOpen id={`env-drawer-row-${idx}-reveal-icon`} className="size-3" aria-hidden="true" />
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  id={`env-drawer-row-${idx}-remove`}
+                                  variant="ghost"
+                                  size="sm"
+                                  title="Remove row"
+                                  onClick={() => removeListRow(idx)}
+                                >
+                                  <Trash2 id={`env-drawer-row-${idx}-remove-icon`} className="size-3 text-zinc-400" aria-hidden="true" />
+                                </Button>
+                              </div>
+                              {hasTokens ? (
+                                <p id={`env-drawer-row-${idx}-expanded`} className="pl-7 font-mono text-[11px] text-zinc-500">
+                                  → {expanded}
+                                </p>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div id="env-drawer-raw-wrap" className="flex flex-col gap-2">
+                      <div id="env-drawer-raw-toolbar" className="flex items-center gap-2">
+                        <Button id="env-drawer-raw-browse-dir" variant="outline" size="sm" onClick={() => void addBrowseRow(true)}>
+                          Browse Folder
+                        </Button>
+                        <Button id="env-drawer-raw-browse-file" variant="outline" size="sm" onClick={() => void addBrowseRow(false)}>
+                          Browse File
+                        </Button>
+                        {selectedEntry?.singleExists === true ? (
+                          <span id="env-drawer-raw-exists" className="text-xs text-emerald-400">
+                            Path exists on disk
+                          </span>
+                        ) : selectedEntry?.singleExists === false ? (
+                          <span id="env-drawer-raw-missing" className="text-xs text-red-400">
+                            Path does not exist on disk
+                          </span>
                         ) : null}
                       </div>
-                    );
-                  })}
+                      <textarea
+                        id="env-drawer-raw-input"
+                        rows={3}
+                        value={draft.rawValue}
+                        placeholder="Variable value"
+                        onChange={(e) => setDraft({ ...draft, rawValue: e.target.value })}
+                        className={cn(
+                          "w-full resize-y rounded-md border bg-zinc-950 px-2.5 py-2 font-mono text-xs text-zinc-100",
+                          needle && draft.rawValue.toLowerCase().includes(needle) ? "border-amber-600/70" : "border-zinc-700",
+                        )}
+                      />
+                      {containsEnvToken(draft.rawValue) ? (
+                        <p id="env-drawer-raw-expanded" className="font-mono text-xs text-zinc-400">
+                          Expanded: {expandPreview(draft.rawValue)}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <div id="env-drawer-raw-wrap" className="flex flex-col gap-2">
-                <div id="env-drawer-raw-toolbar" className="flex items-center gap-2">
-                  <Button id="env-drawer-raw-browse-dir" variant="outline" size="sm" onClick={() => void addBrowseRow(true)}>
-                    Browse Folder
-                  </Button>
-                  <Button id="env-drawer-raw-browse-file" variant="outline" size="sm" onClick={() => void addBrowseRow(false)}>
-                    Browse File
-                  </Button>
-                  {selectedEntry?.singleExists === true ? (
-                    <span id="env-drawer-raw-exists" className="text-xs text-emerald-400">
-                      Path exists on disk
-                    </span>
-                  ) : selectedEntry?.singleExists === false ? (
-                    <span id="env-drawer-raw-missing" className="text-xs text-red-400">
-                      Path does not exist on disk
-                    </span>
-                  ) : null}
-                </div>
-                <textarea
-                  id="env-drawer-raw-input"
-                  rows={3}
-                  value={draft.rawValue}
-                  placeholder="Variable value"
-                  onChange={(e) => setDraft({ ...draft, rawValue: e.target.value })}
-                  className="w-full resize-y rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-2 font-mono text-xs text-zinc-100"
-                />
-                {containsEnvToken(draft.rawValue) ? (
-                  <p id="env-drawer-raw-expanded" className="font-mono text-xs text-zinc-400">
-                    Expanded: {expandPreview(draft.rawValue)}
+              ) : (
+                <div
+                  id="env-detail-empty"
+                  className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-zinc-800 bg-zinc-900/30 p-6 text-center"
+                >
+                  <List id="env-detail-empty-icon" className="size-6 text-zinc-600" aria-hidden="true" />
+                  <p id="env-detail-empty-text" className="max-w-sm text-sm text-zinc-400">
+                    {needle
+                      ? "Click a match on the left to open that variable and jump straight to the matching entry."
+                      : "Select a variable on the left to view and edit its value."}
                   </p>
-                ) : null}
-              </div>
-            )}
+                  <div id="env-detail-empty-actions" className="flex gap-2">
+                    <Button id="env-detail-new-user" variant="outline" size="sm" onClick={() => startNewVar("user")}>
+                      <Plus id="env-detail-new-user-icon" className="size-3.5" aria-hidden="true" />
+                      New User Variable
+                    </Button>
+                    <Button
+                      id="env-detail-new-system"
+                      variant="outline"
+                      size="sm"
+                      disabled={!snapshot?.isAdmin}
+                      onClick={() => startNewVar("system")}
+                    >
+                      <Plus id="env-detail-new-system-icon" className="size-3.5" aria-hidden="true" />
+                      New System Variable
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        ) : null}
+        )}
       </div>
     </section>
   );
