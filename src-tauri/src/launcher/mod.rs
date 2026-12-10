@@ -159,6 +159,11 @@ const TOOLS: &[Entry] = &[
         keywords: "task manager kill port lock",
     },
     Entry {
+        id: "sound-mixer",
+        title: "Sound Mixer",
+        keywords: "volume mixer audio sound devices mute",
+    },
+    Entry {
         id: "startup-apps",
         title: "Startup Apps",
         keywords: "autostart boot logon sign-in run scheduled tasks services startup programs",

@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "ce-desktop-tools"
-version = "1.0.87"
+version = "1.0.89"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -550,6 +550,7 @@ dependencies = [
  "tiny_http",
  "webview2-com",
  "windows 0.61.3",
+ "windows-core 0.61.2",
  "windows-sys 0.101.0",
  "winreg 0.55.0",
 ]

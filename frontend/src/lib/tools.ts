@@ -13,6 +13,7 @@ export const TOOLS = [
   { id: "launcher", label: "Launcher", lockable: false },
   { id: "folder-rules", label: "Folder Rules", lockable: false },
   { id: "processes", label: "Processes", lockable: false },
+  { id: "sound-mixer", label: "Sound Mixer", lockable: false },
   { id: "startup-apps", label: "Startup Apps", lockable: false },
   { id: "storage", label: "Storage Optimizer", lockable: false },
   { id: "bleachbit", label: "BleachBit", lockable: false },

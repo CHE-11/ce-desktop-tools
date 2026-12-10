@@ -32,7 +32,7 @@ const MODULE_GROUPS: readonly ModuleGroup[] = [
   {
     id: "system",
     label: "System",
-    modules: ["launcher", "terminal", "processes", "startup-apps", "shell-menu-view", "shellex-view", "env-editor", "permissions", "storage", "recycle-bin", "bleachbit"],
+    modules: ["launcher", "terminal", "processes", "sound-mixer", "startup-apps", "shell-menu-view", "shellex-view", "env-editor", "permissions", "storage", "recycle-bin", "bleachbit"],
   },
   {
     id: "network",

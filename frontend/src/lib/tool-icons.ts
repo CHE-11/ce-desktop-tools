@@ -1,5 +1,6 @@
 import {
   Activity,
+  AudioLines,
   Binary,
   CalendarClock,
   Calculator,
@@ -57,6 +58,7 @@ export const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   launcher: Search,
   "folder-rules": FolderSync,
   processes: Activity,
+  "sound-mixer": AudioLines,
   "startup-apps": Rocket,
   storage: HardDrive,
   bleachbit: ShieldX,

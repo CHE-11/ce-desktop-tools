@@ -40,6 +40,7 @@ mod screen_ruler;
 mod shell_menu_view;
 mod shellex_view;
 mod shred;
+mod sound_mixer;
 mod startup;
 mod startup_apps;
 mod stay_awake;
@@ -1057,6 +1058,48 @@ async fn file_lockers(path: String) -> Result<Vec<processes::FileLocker>, String
 }
 
 #[tauri::command]
+async fn sound_mixer_state() -> Result<sound_mixer::SoundMixerState, String> {
+    tauri::async_runtime::spawn_blocking(sound_mixer::state)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn sound_mixer_set_volume(
+    kind: String,
+    device_id: String,
+    session_id: String,
+    volume: u32,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sound_mixer::set_volume(&kind, &device_id, &session_id, volume)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn sound_mixer_set_mute(
+    kind: String,
+    device_id: String,
+    session_id: String,
+    muted: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sound_mixer::set_mute(&kind, &device_id, &session_id, muted)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn sound_mixer_set_default(device_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || sound_mixer::set_default(&device_id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn startup_apps_list() -> Result<Vec<startup_apps::StartupItem>, String> {
     tauri::async_runtime::spawn_blocking(startup_apps::list)
         .await
@@ -1720,6 +1763,10 @@ pub fn run() {
             process_kill,
             port_owners,
             file_lockers,
+            sound_mixer_state,
+            sound_mixer_set_volume,
+            sound_mixer_set_mute,
+            sound_mixer_set_default,
             startup_apps_list,
             startup_apps_set_enabled,
             startup_apps_remove,

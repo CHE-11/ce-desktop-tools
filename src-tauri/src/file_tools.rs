@@ -198,7 +198,9 @@ enum ClipboardImage {
 
 #[cfg(windows)]
 fn read_clipboard_image() -> Result<ClipboardImage, String> {
-    use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+    use windows::Win32::System::DataExchange::{
+        IsClipboardFormatAvailable, RegisterClipboardFormatW,
+    };
     use windows::core::w;
 
     const CF_DIB: u32 = 8;
@@ -340,7 +342,11 @@ fn dib_rgba(bytes: &[u8]) -> Option<RgbaImage> {
     let mut pixels = vec![0u8; pixel_bytes as usize];
     let mut any_alpha = false;
     for row in 0..height as usize {
-        let source_row = if top_down { row } else { height as usize - 1 - row };
+        let source_row = if top_down {
+            row
+        } else {
+            height as usize - 1 - row
+        };
         let row_start = pixel_offset + source_row * stride;
         for column in 0..width as usize {
             let index = (row * width as usize + column) * 4;
