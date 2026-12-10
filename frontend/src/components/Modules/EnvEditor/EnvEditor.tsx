@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -77,6 +78,23 @@ interface EditorDraft {
   listRows: string[];
 }
 
+type RowIssue = "missing" | "duplicate" | "empty" | "unresolvedVar";
+type RowSortKey = "index" | "issue" | "name";
+
+interface RowSort {
+  key: RowSortKey;
+  dir: "asc" | "desc";
+}
+
+interface DraftRow {
+  row: string;
+  index: number;
+  expanded: string;
+  hasTokens: boolean;
+  issues: RowIssue[];
+  exists: boolean | null;
+}
+
 interface PendingImport {
   path: string;
   preview: ImportPreview;
@@ -123,6 +141,39 @@ const ISSUE_META: Record<EnvEntryIssue, { label: string; className: string; titl
     title: "Uses %VAR% syntax while stored as REG_SZ instead of REG_EXPAND_SZ.",
   },
 };
+
+const ROW_ISSUE_ORDER: RowIssue[] = ["missing", "duplicate", "empty", "unresolvedVar"];
+
+const ROW_ISSUE_META: Record<RowIssue, { label: string; className: string; title: string }> = {
+  missing: {
+    label: "Missing",
+    className: "bg-red-500/15 text-red-300",
+    title: "This folder or file does not exist on disk.",
+  },
+  duplicate: {
+    label: "Duplicate",
+    className: "bg-amber-500/15 text-amber-300",
+    title: "Resolves to the same path as an earlier row.",
+  },
+  empty: {
+    label: "Empty",
+    className: "bg-amber-500/15 text-amber-300",
+    title: "Blank row; saves as an empty semicolon-separated segment.",
+  },
+  unresolvedVar: {
+    label: "Unresolved %VAR%",
+    className: "bg-amber-500/15 text-amber-300",
+    title: "References an environment variable that is not defined.",
+  },
+};
+
+function issueRank(issues: RowIssue[]): number {
+  return issues.length === 0 ? ROW_ISSUE_ORDER.length : Math.min(...issues.map((i) => ROW_ISSUE_ORDER.indexOf(i)));
+}
+
+function compareRowNames(a: DraftRow, b: DraftRow): number {
+  return a.row.trim().localeCompare(b.row.trim(), undefined, { sensitivity: "base" });
+}
 
 const INPUT = "h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-sm text-zinc-100 placeholder:text-zinc-500";
 
@@ -205,6 +256,7 @@ export function EnvEditor() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [showPresets, setShowPresets] = useState(false);
+  const [rowSort, setRowSort] = useState<RowSort | null>(null);
 
   // Effective PATH & where lookup
   const [whereQuery, setWhereQuery] = useState("");
@@ -325,6 +377,71 @@ export function EnvEditor() {
     () => draft !== null && draft.kind === "string" && containsEnvToken(draftValue),
     [draft, draftValue],
   );
+
+  const draftRows = useMemo<DraftRow[]>(() => {
+    if (!draft?.listMode) {
+      return [];
+    }
+    const seen = new Set<string>();
+    return draft.listRows.map((row, index) => {
+      const trimmed = row.trim();
+      const expanded = expandPreview(row);
+      const issues: RowIssue[] = [];
+      const diag = trimmed ? selectedEntry?.items.find((item) => item.raw === trimmed) : undefined;
+      if (!trimmed) {
+        issues.push("empty");
+      } else {
+        if (diag?.exists === false) {
+          issues.push("missing");
+        }
+        const key = normalizePathKey(expanded);
+        if (key && seen.has(key)) {
+          issues.push("duplicate");
+        } else if (key) {
+          seen.add(key);
+        }
+        if (containsEnvToken(expanded)) {
+          issues.push("unresolvedVar");
+        }
+      }
+      return {
+        row,
+        index,
+        expanded,
+        hasTokens: trimmed !== "" && expanded !== row,
+        issues,
+        exists: diag?.exists ?? null,
+      };
+    });
+  }, [draft, expandPreview, selectedEntry]);
+
+  const sortedDraftRows = useMemo(() => {
+    if (!rowSort) {
+      return draftRows;
+    }
+    const sign = rowSort.dir === "asc" ? 1 : -1;
+    return [...draftRows].sort((a, b) => {
+      if (rowSort.key === "issue") {
+        const diff = issueRank(a.issues) - issueRank(b.issues);
+        return diff !== 0 ? diff * sign : compareRowNames(a, b) || a.index - b.index;
+      }
+      if (rowSort.key === "name") {
+        return compareRowNames(a, b) * sign || a.index - b.index;
+      }
+      return (a.index - b.index) * sign;
+    });
+  }, [draftRows, rowSort]);
+
+  const reorderLocked = rowSort !== null && !(rowSort.key === "index" && rowSort.dir === "asc");
+
+  const toggleRowSort = useCallback((key: RowSortKey) => {
+    setRowSort((cur) => {
+      if (!cur || cur.key !== key) {
+        return { key, dir: "asc" };
+      }
+      return cur.dir === "asc" ? { key, dir: "desc" } : null;
+    });
+  }, []);
 
   const selectEntry = useCallback((entry: EnvVarEntry) => {
     setDraft(draftFromEntry(entry));
@@ -729,7 +846,8 @@ export function EnvEditor() {
           continue;
         }
         const key = normalizePathKey(expandPreview(trimmed));
-        if (!key || seen.add(key)) {
+        if (!key || !seen.has(key)) {
+          seen.add(key);
           next.push(row);
         }
       }
@@ -1021,7 +1139,7 @@ export function EnvEditor() {
   return (
     <section id="env-editor-tool" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header id="env-editor-header" className="flex flex-col gap-3 border-b border-zinc-800 px-4 py-3">
-        <div id="env-editor-header-row" className="flex items-start gap-3">
+        <div id="env-editor-header-row" className="flex justify-between gap-3">
           <div id="env-editor-heading" className="min-w-0">
             <div id="env-editor-title-row" className="flex items-center gap-2">
               <h1 id="env-editor-title" className="text-base font-semibold text-zinc-100">
@@ -1201,7 +1319,7 @@ export function EnvEditor() {
         id="env-editor-body"
         className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3", showPresets && "hidden")}
       >
-        <div id="env-editor-controls" className={cn("flex flex-wrap items-center gap-2", creatingVar && "hidden")}>
+        <div id="env-editor-controls" className={cn("flex flex-wrap items-center gap-2", draft && "hidden")}>
           <div id="env-editor-search-wrap" className="relative w-72">
             <Search
               id="env-editor-search-icon"
@@ -1273,7 +1391,7 @@ export function EnvEditor() {
         {viewMode === "effective" ? (
           <div
             id="env-effective-view"
-            className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden", creatingVar && "hidden")}
+            className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden", draft && "hidden")}
           >
             <div
               id="env-where-card"
@@ -1452,7 +1570,7 @@ export function EnvEditor() {
             </div>
           </div>
         ) : (
-          <div id="env-panes" className={cn("flex min-h-0 flex-1 flex-col gap-3 lg:flex-row", creatingVar && "hidden")}>
+          <div id="env-panes" className={cn("flex min-h-0 flex-1 flex-col gap-3 lg:flex-row", draft && "hidden")}>
             {viewMode === "split" || viewMode === "system"
               ? renderScopePane("system", systemFiltered, snapshot?.systemRegistryKey ?? "")
               : null}
@@ -1465,10 +1583,7 @@ export function EnvEditor() {
         {draft ? (
           <div
             id="env-editor-drawer"
-            className={cn(
-              "flex flex-col gap-2.5 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 p-3.5",
-              draft.isNew ? "min-h-0 flex-1" : "max-h-[46%]",
-            )}
+            className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 p-3.5"
           >
             <div id="env-drawer-top" className="flex flex-wrap items-center justify-between gap-2">
               <div id="env-drawer-fields" className="flex flex-wrap items-center gap-2">
@@ -1654,16 +1769,73 @@ export function EnvEditor() {
                   </div>
                 </div>
 
+                {reorderLocked ? (
+                  <div
+                    id="env-drawer-sort-note"
+                    className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/50 px-2.5 py-1 text-xs text-zinc-400"
+                  >
+                    <span id="env-drawer-sort-note-text">
+                      Sorted view only. PATH order is unchanged. Clear the sort to drag or move rows.
+                    </span>
+                    <Button id="env-drawer-sort-clear" variant="ghost" size="sm" onClick={() => setRowSort(null)}>
+                      Clear Sort
+                    </Button>
+                  </div>
+                ) : null}
+
                 <div id="env-drawer-rows" className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-                  {draft.listRows.map((row, idx) => {
-                    const expanded = expandPreview(row);
-                    const hasTokens = row.trim() !== "" && expanded !== row;
-                    const diag = selectedEntry?.items.find((item) => item.raw === row.trim());
+                  <div
+                    id="env-drawer-rows-head"
+                    className="sticky top-0 z-10 flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium tracking-wide text-zinc-500 uppercase"
+                  >
+                    <span id="env-drawer-rows-head-grip" className="w-3.5 shrink-0" />
+                    <span id="env-drawer-rows-head-dot" className="w-2 shrink-0" />
+                    {(
+                      [
+                        { key: "index", label: "#", className: "w-8" },
+                        { key: "issue", label: "Issue", className: "w-36" },
+                        { key: "name", label: "Name", className: "min-w-0 flex-1" },
+                      ] as const
+                    ).map((col) => {
+                      const active = rowSort?.key === col.key;
+                      const SortIcon = !active ? ArrowUpDown : rowSort.dir === "asc" ? ArrowUp : ArrowDown;
+                      return (
+                        <button
+                          id={`env-drawer-rows-head-${col.key}`}
+                          key={col.key}
+                          type="button"
+                          aria-sort={active ? (rowSort.dir === "asc" ? "ascending" : "descending") : "none"}
+                          title={
+                            col.key === "issue"
+                              ? "Sort by issue, then name A–Z"
+                              : col.key === "name"
+                                ? "Sort by name"
+                                : "Sort by PATH order"
+                          }
+                          onClick={() => toggleRowSort(col.key)}
+                          className={cn(
+                            "flex shrink-0 items-center gap-1 text-left uppercase hover:text-zinc-200",
+                            col.className,
+                            active && "text-sky-300",
+                          )}
+                        >
+                          <span id={`env-drawer-rows-head-${col.key}-label`}>{col.label}</span>
+                          <SortIcon
+                            id={`env-drawer-rows-head-${col.key}-icon`}
+                            className={cn("size-3", !active && "opacity-40")}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {sortedDraftRows.map(({ row, index: idx, expanded, hasTokens, issues, exists }) => {
                     return (
                       <div
                         id={`env-drawer-row-${idx}`}
                         key={`${idx}-${draft.name}`}
-                        draggable
+                        draggable={!reorderLocked}
                         onDragStart={() => setDragIndex(idx)}
                         onDragOver={(event: DragEvent) => event.preventDefault()}
                         onDrop={() => {
@@ -1678,22 +1850,49 @@ export function EnvEditor() {
                         <div id={`env-drawer-row-${idx}-main`} className="flex items-center gap-1.5">
                           <GripVertical
                             id={`env-drawer-row-${idx}-grip`}
-                            className="size-3.5 shrink-0 cursor-grab text-zinc-600"
+                            className={cn(
+                              "size-3.5 shrink-0 text-zinc-600",
+                              reorderLocked ? "cursor-not-allowed opacity-30" : "cursor-grab",
+                            )}
                             aria-hidden="true"
                           />
                           <span
                             id={`env-drawer-row-${idx}-dot`}
                             className={cn(
                               "size-2 shrink-0 rounded-full",
-                              row.trim() === "" || diag?.isDuplicate
-                                ? "bg-amber-400"
-                                : diag?.exists === false
-                                  ? "bg-red-400"
-                                  : diag?.exists === true
+                              issues.includes("missing")
+                                ? "bg-red-400"
+                                : issues.length > 0
+                                  ? "bg-amber-400"
+                                  : exists === true
                                     ? "bg-emerald-400"
                                     : "bg-zinc-600",
                             )}
                           />
+                          <span
+                            id={`env-drawer-row-${idx}-index`}
+                            className="w-8 shrink-0 text-[11px] tabular-nums text-zinc-500"
+                          >
+                            {idx + 1}
+                          </span>
+                          <div id={`env-drawer-row-${idx}-issues`} className="flex w-36 shrink-0 flex-wrap gap-1">
+                            {issues.length === 0 ? (
+                              <span id={`env-drawer-row-${idx}-issue-none`} className="text-[10px] text-zinc-600">
+                                —
+                              </span>
+                            ) : (
+                              issues.map((issue) => (
+                                <span
+                                  id={`env-drawer-row-${idx}-issue-${issue}`}
+                                  key={issue}
+                                  title={ROW_ISSUE_META[issue].title}
+                                  className={cn("rounded px-1.5 py-0.5 text-[10px]", ROW_ISSUE_META[issue].className)}
+                                >
+                                  {ROW_ISSUE_META[issue].label}
+                                </span>
+                              ))
+                            )}
+                          </div>
                           <input
                             id={`env-drawer-row-${idx}-input`}
                             value={row}
@@ -1705,7 +1904,7 @@ export function EnvEditor() {
                             id={`env-drawer-row-${idx}-up`}
                             variant="ghost"
                             size="sm"
-                            disabled={idx === 0}
+                            disabled={reorderLocked || idx === 0}
                             onClick={() => moveListRow(idx, idx - 1)}
                             title="Move up"
                           >
@@ -1715,7 +1914,7 @@ export function EnvEditor() {
                             id={`env-drawer-row-${idx}-down`}
                             variant="ghost"
                             size="sm"
-                            disabled={idx === draft.listRows.length - 1}
+                            disabled={reorderLocked || idx === draft.listRows.length - 1}
                             onClick={() => moveListRow(idx, idx + 1)}
                             title="Move down"
                           >

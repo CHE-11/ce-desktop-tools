@@ -1,6 +1,6 @@
 [package]
 name = "ce-desktop-tools"
-version = "1.0.91"
+version = "1.0.92"
 description = "Windows desktop tools"
 authors = ["you"]
 edition = "2024"
