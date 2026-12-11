@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Lock, Minimize, Minus, Pause, Pin, Play, Settings, Square, Unlock, X, Home } from "lucide-react";
+import { AppWindow, Lock, Minimize, Minus, Pause, Pin, Play, Settings, Square, Unlock, X, Home } from "lucide-react";
 import type { MouseEvent } from "react";
 import { launcherShow } from "../lib/launcher-client";
 import { Button } from "./Button";
@@ -13,6 +13,8 @@ type ToolbarProps = {
   onToggleExpansion: () => void;
   onUnlock: () => void;
   onTogglePin: () => void;
+  onNewWindow: () => void;
+  onClose: () => void;
   onLock: () => void;
   onSettings: () => void;
   onMaximize: () => void;
@@ -33,7 +35,7 @@ function onToolbarMouseDown(event: MouseEvent<HTMLElement>) {
   void getCurrentWindow().startDragging();
 }
 
-export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onLock, onSettings, onMaximize, onMinimize, maximized, goToHomePage }: ToolbarProps) {
+export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onNewWindow, onClose, onLock, onSettings, onMaximize, onMinimize, maximized, goToHomePage }: ToolbarProps) {
   return (
     <header
       id="app-toolbar"
@@ -111,6 +113,10 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
           </div>
         ) : null}
 
+        <Button id="toolbar-new-window" variant="ghost" size="sm" title="Open a new window" onClick={onNewWindow}>
+          <AppWindow id="toolbar-new-window-icon" className="size-4" aria-hidden="true" />
+        </Button>
+
         <Button
           id="toolbar-pin"
           variant={pinned ? "outline" : "ghost"}
@@ -135,7 +141,7 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
           )}
         </Button>
 
-        <Button id="toolbar-close" variant="ghost" size="sm" title="Close" onClick={onMinimize}>
+        <Button id="toolbar-close" variant="ghost" size="sm" title="Close" onClick={onClose}>
           <X id="toolbar-close-icon" className="size-4" aria-hidden="true" />
         </Button>
       </div>

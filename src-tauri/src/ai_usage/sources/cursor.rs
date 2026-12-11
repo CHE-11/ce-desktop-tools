@@ -50,7 +50,10 @@ pub fn auth() -> Result<Option<Auth>, String> {
                 Err(error) => Err(error),
             }
         };
-        Ok((value("cursorAuth/accessToken")?, value("cursorAuth/stripeMembershipType")?))
+        Ok((
+            value("cursorAuth/accessToken")?,
+            value("cursorAuth/stripeMembershipType")?,
+        ))
     })?;
     let Some(token) = token.as_deref().and_then(stored_token) else {
         return Ok(None);
@@ -138,7 +141,11 @@ pub async fn fetch(client: &reqwest::Client, auth: Auth, now: i64) -> Fetched {
     }
 
     // Enough history for the 30-day and this-month views, and the whole billing cycle.
-    let cycle_start = account.windows.iter().find_map(|window| window.resets_at).map(|end| end - 31 * DAY_MS);
+    let cycle_start = account
+        .windows
+        .iter()
+        .find_map(|window| window.resets_at)
+        .map(|end| end - 31 * DAY_MS);
     let since = (now - 32 * DAY_MS).min(cycle_start.unwrap_or(i64::MAX));
     let mut records = Vec::new();
     let mut usage_error = None;
@@ -221,10 +228,12 @@ pub fn parse_summary(body: &Value, now: i64) -> LimitAccount {
             ..LimitWindow::default()
         });
     }
-    if let Some(on_demand) = individual
-        .get("onDemand")
-        .filter(|on_demand| on_demand.get("enabled").and_then(Value::as_bool).unwrap_or(false))
-    {
+    if let Some(on_demand) = individual.get("onDemand").filter(|on_demand| {
+        on_demand
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }) {
         let used = float(on_demand, "used").map(|cents| cents / 100.0);
         let limit = float(on_demand, "limit").map(|cents| cents / 100.0);
         windows.push(LimitWindow {
@@ -238,15 +247,23 @@ pub fn parse_summary(body: &Value, now: i64) -> LimitAccount {
             limit,
             unit: Some("usd".into()),
             resets_at: cycle_end,
-            detail: if limit.is_none() { Some("No spending limit".into()) } else { None },
+            detail: if limit.is_none() {
+                Some("No spending limit".into())
+            } else {
+                None
+            },
             ..LimitWindow::default()
         });
     }
-    let unlimited = body.get("isUnlimited").and_then(Value::as_bool).unwrap_or(false);
+    let unlimited = body
+        .get("isUnlimited")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     LimitAccount {
         tool: Tool::Cursor,
         label: Tool::Cursor.label().into(),
-        plan: text(body, "membershipType").map(|plan| super::claude::title_case(&plan.replace('_', " "))),
+        plan: text(body, "membershipType")
+            .map(|plan| super::claude::title_case(&plan.replace('_', " "))),
         state: LimitState::Ok,
         message: if unlimited {
             Some("This plan has no usage limit.".into())
@@ -278,7 +295,9 @@ pub fn parse_events(body: &Value, out: &mut Vec<UsageRecord>) {
             cache_write: num(usage, "cacheWriteTokens").unwrap_or(0),
             reasoning: 0,
         };
-        let cost = float(usage, "totalCents").map(|cents| cents / 100.0).filter(|cost| *cost > 0.0);
+        let cost = float(usage, "totalCents")
+            .map(|cents| cents / 100.0)
+            .filter(|cost| *cost > 0.0);
         if tokens.is_empty() && cost.is_none() {
             continue;
         }
@@ -302,14 +321,24 @@ mod tests {
 
     #[test]
     fn the_user_id_comes_from_the_sub_claim() {
-        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"auth0|user_01ABC","exp":1}"#);
-        assert_eq!(user_id(&format!("e30.{claims}.sig")).as_deref(), Ok("user_01ABC"));
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(br#"{"sub":"auth0|user_01ABC","exp":1}"#);
+        assert_eq!(
+            user_id(&format!("e30.{claims}.sig")).as_deref(),
+            Ok("user_01ABC")
+        );
         let padded = base64::engine::general_purpose::URL_SAFE.encode(br#"{"sub":"user_02"}"#);
-        assert_eq!(user_id(&format!("e30.{padded}.sig")).as_deref(), Ok("user_02"));
+        assert_eq!(
+            user_id(&format!("e30.{padded}.sig")).as_deref(),
+            Ok("user_02")
+        );
         assert_eq!(user_id("not-a-token"), Err("it isn't a JWT"));
         assert_eq!(user_id("e30.e30.sig"), Err("it has no user id"));
         assert_eq!(stored_token(" \"a.b.c\" ").as_deref(), Some("a.b.c"));
-        assert_eq!(stored_token(r#"{"accessToken":"a.b.c"}"#).as_deref(), Some("a.b.c"));
+        assert_eq!(
+            stored_token(r#"{"accessToken":"a.b.c"}"#).as_deref(),
+            Some("a.b.c")
+        );
         assert_eq!(stored_token("a.b.c").as_deref(), Some("a.b.c"));
         assert_eq!(stored_token("  "), None);
     }

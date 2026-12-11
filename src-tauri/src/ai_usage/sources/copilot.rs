@@ -31,16 +31,22 @@ fn vscode_roots() -> Vec<PathBuf> {
 
 pub fn files() -> (Vec<PathBuf>, PathBuf) {
     let root = cli_root();
-    let mut found = cache::find_files(&root.join("session-state"), &|path| cache::has_extension(path, "jsonl"));
+    let mut found = cache::find_files(&root.join("session-state"), &|path| {
+        cache::has_extension(path, "jsonl")
+    });
     for user in vscode_roots() {
         let is_chat = |path: &Path| {
             (cache::has_extension(path, "json") || cache::has_extension(path, "jsonl"))
-                && path.parent().and_then(Path::file_name).is_some_and(|name| {
-                    name == "chatSessions" || name == "emptyWindowChatSessions"
-                })
+                && path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|name| name == "chatSessions" || name == "emptyWindowChatSessions")
         };
         found.extend(cache::find_files(&user.join("workspaceStorage"), &is_chat));
-        found.extend(cache::find_files(&user.join("globalStorage").join("emptyWindowChatSessions"), &is_chat));
+        found.extend(cache::find_files(
+            &user.join("globalStorage").join("emptyWindowChatSessions"),
+            &is_chat,
+        ));
     }
     (found, root.join("session-state"))
 }
@@ -91,7 +97,10 @@ fn parse_cli(path: &Path, bytes: &[u8]) -> Vec<UsageRecord> {
                 if let Some(model) = text(data, "selectedModel") {
                     fallback_model = model.to_string();
                 }
-                if let Some(cwd) = data.get("context").and_then(|context| first_text(context, &["gitRoot", "cwd"])) {
+                if let Some(cwd) = data
+                    .get("context")
+                    .and_then(|context| first_text(context, &["gitRoot", "cwd"]))
+                {
                     project = Arc::from(cwd);
                 }
             }
@@ -171,9 +180,16 @@ fn parse_vscode(path: &Path, bytes: &[u8]) -> Vec<UsageRecord> {
     let Some(document) = document else {
         return Vec::new();
     };
-    let session: Arc<str> = Arc::from(text(&document, "sessionId").map(str::to_string).unwrap_or_else(|| file_stem(path)));
+    let session: Arc<str> = Arc::from(
+        text(&document, "sessionId")
+            .map(str::to_string)
+            .unwrap_or_else(|| file_stem(path)),
+    );
     let project: Arc<str> = Arc::from(workspace_folder(path).unwrap_or_default());
-    let fallback_at = document.get("lastMessageDate").or_else(|| document.get("creationDate")).and_then(value_ms);
+    let fallback_at = document
+        .get("lastMessageDate")
+        .or_else(|| document.get("creationDate"))
+        .and_then(value_ms);
     let mut out = Vec::new();
     let Some(requests) = document.get("requests").and_then(Value::as_array) else {
         return out;
@@ -231,7 +247,11 @@ fn replay_jsonl(bytes: &[u8]) -> Option<Value> {
                 let Some(root) = document.as_mut() else {
                     continue;
                 };
-                let keys = entry.get("k").and_then(Value::as_array).cloned().unwrap_or_default();
+                let keys = entry
+                    .get("k")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
                 let Some(target) = pointer_mut(root, &keys) else {
                     continue;
                 };
@@ -298,10 +318,23 @@ fn token() -> Option<String> {
         files.push(local.join("github-copilot").join("apps.json"));
         files.push(local.join("github-copilot").join("hosts.json"));
     }
-    files.push(home().join(".config").join("github-copilot").join("apps.json"));
-    files.push(home().join(".config").join("github-copilot").join("hosts.json"));
+    files.push(
+        home()
+            .join(".config")
+            .join("github-copilot")
+            .join("apps.json"),
+    );
+    files.push(
+        home()
+            .join(".config")
+            .join("github-copilot")
+            .join("hosts.json"),
+    );
     for path in files {
-        let Some(value) = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else {
+        let Some(value) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
             continue;
         };
         if let Some(entries) = value.as_object() {
@@ -315,7 +348,9 @@ fn token() -> Option<String> {
             }
         }
     }
-    let gh = cache::env_path("APPDATA")?.join("GitHub CLI").join("hosts.yml");
+    let gh = cache::env_path("APPDATA")?
+        .join("GitHub CLI")
+        .join("hosts.yml");
     let text = std::fs::read_to_string(gh).ok()?;
     let mut in_github = false;
     for line in text.lines() {
@@ -357,7 +392,9 @@ pub async fn limits(client: &reqwest::Client) -> LimitAccount {
             LimitState::Expired,
             "GitHub didn't accept the saved sign-in for Copilot. Sign in again with gh auth login.",
         ),
-        Err(Failure::Other(message)) => LimitAccount::status(Tool::Copilot, LimitState::Error, message),
+        Err(Failure::Other(message)) => {
+            LimitAccount::status(Tool::Copilot, LimitState::Error, message)
+        }
     }
 }
 
@@ -376,7 +413,10 @@ pub fn parse_limits(body: &Value, now: i64) -> LimitAccount {
             let Some(snapshot) = snapshots.get(key) else {
                 continue;
             };
-            let unlimited = snapshot.get("unlimited").and_then(Value::as_bool).unwrap_or(false);
+            let unlimited = snapshot
+                .get("unlimited")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if unlimited {
                 if key == "premium_interactions" {
                     windows.push(LimitWindow {
@@ -401,7 +441,10 @@ pub fn parse_limits(body: &Value, now: i64) -> LimitAccount {
                     (Some(used), Some(total)) if total > 0.0 => Some(used / total * 100.0),
                     _ => None,
                 });
-            let overage = snapshot.get("overage_count").and_then(Value::as_f64).filter(|count| *count > 0.0);
+            let overage = snapshot
+                .get("overage_count")
+                .and_then(Value::as_f64)
+                .filter(|count| *count > 0.0);
             windows.push(LimitWindow {
                 id: key.into(),
                 label: label.into(),
@@ -415,7 +458,8 @@ pub fn parse_limits(body: &Value, now: i64) -> LimitAccount {
             });
         }
     }
-    let plan = text(body, "copilot_plan").map(|plan| super::claude::title_case(&plan.replace('_', " ")));
+    let plan =
+        text(body, "copilot_plan").map(|plan| super::claude::title_case(&plan.replace('_', " ")));
     LimitAccount {
         tool: Tool::Copilot,
         label: Tool::Copilot.label().into(),
@@ -442,7 +486,10 @@ mod tests {
 {"type":"assistant.message","data":{"model":"claude-sonnet-4.5","outputTokens":30},"timestamp":"2026-12-10T01:00:05Z"}
 {"type":"session.shutdown","data":{"modelMetrics":{"claude-sonnet-4.5":{"requests":{"count":2,"cost":1},"usage":{"inputTokens":100,"outputTokens":30,"cacheReadTokens":500,"cacheWriteTokens":0,"reasoningTokens":0}}}},"timestamp":"2026-12-10T01:10:00Z"}
 "#;
-        let records = parse(Path::new("C:/u/.copilot/session-state/c1/events.jsonl"), log);
+        let records = parse(
+            Path::new("C:/u/.copilot/session-state/c1/events.jsonl"),
+            log,
+        );
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].tokens.total(), 630);
         assert_eq!(records[0].requests, 2);
@@ -454,7 +501,10 @@ mod tests {
         let log = br#"{"type":"session.start","data":{"sessionId":"c2"},"timestamp":"2026-12-10T01:00:00Z"}
 {"type":"assistant.message","data":{"model":"gpt-5","outputTokens":12},"timestamp":"2026-12-10T01:00:05Z"}
 "#;
-        let records = parse(Path::new("C:/u/.copilot/session-state/c2/events.jsonl"), log);
+        let records = parse(
+            Path::new("C:/u/.copilot/session-state/c2/events.jsonl"),
+            log,
+        );
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].tokens.output, 12);
     }
@@ -465,7 +515,10 @@ mod tests {
 {"kind":2,"k":["requests"],"v":[{"requestId":"r1","modelId":"copilot/gpt-4.1","timestamp":1796885645023}]}
 {"kind":1,"k":["requests",0,"result"],"v":{"metadata":{"promptTokens":120,"outputTokens":30}}}
 "#;
-        let records = parse(Path::new("C:/u/Code/User/workspaceStorage/abc/chatSessions/v1.jsonl"), log);
+        let records = parse(
+            Path::new("C:/u/Code/User/workspaceStorage/abc/chatSessions/v1.jsonl"),
+            log,
+        );
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].model.as_ref(), "gpt-4.1");
         assert_eq!(records[0].tokens.input, 120);
@@ -495,6 +548,9 @@ mod tests {
 
     #[test]
     fn file_uris_become_windows_paths() {
-        assert_eq!(file_uri_to_path("file:///c%3A/Users/Me/My%20App"), "c:\\Users\\Me\\My App");
+        assert_eq!(
+            file_uri_to_path("file:///c%3A/Users/Me/My%20App"),
+            "c:\\Users\\Me\\My App"
+        );
     }
 }

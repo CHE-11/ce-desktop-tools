@@ -11,7 +11,8 @@
     "record-*",
     "steps-controls",
     "present-stage-*",
-    "present-palette"
+    "present-palette",
+    "desk-*"
   ],
   "permissions": [
     "core:default",

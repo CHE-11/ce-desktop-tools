@@ -48,7 +48,7 @@ import { isToolId, type ToolId } from "./lib/tools";
 import { publishHiddenModules } from "./lib/hidden-modules";
 import { publishToolbarLabels, readToolbarLabels } from "./lib/toolbar-labels";
 import { useAppUpdate } from "./lib/use-app-update";
-import { alwaysOnTop, setAlwaysOnTop } from "./lib/window-client";
+import { alwaysOnTop, openAppWindow, setAlwaysOnTop } from "./lib/window-client";
 import { publishSidebarZoom, publishZoom } from "./lib/zoom";
 import { VaultLockDialog } from "./components/Dialogs/VaultLockDialog";
 import { ColorPicker } from "./components/Modules/ColorPicker/ColorPicker";
@@ -174,7 +174,9 @@ export function HomePage() {
         }
       }),
       listen<boolean>("always-on-top", (event) => {
-        setPinned(event.payload);
+        if (getCurrentWindow().label === "main") {
+          setPinned(event.payload);
+        }
       }),
     ];
     return () => {
@@ -274,6 +276,23 @@ export function HomePage() {
     }
   }, []);
 
+  const openWindow = useCallback(async () => {
+    try {
+      await openAppWindow();
+    } catch (caught) {
+      setError(messageOf(caught));
+    }
+  }, []);
+
+  const closeWindow = useCallback(() => {
+    const current = getCurrentWindow();
+    if (current.label === "main") {
+      void minimizeMainWindow();
+      return;
+    }
+    void current.close().catch((caught) => setError(messageOf(caught)));
+  }, []);
+
   const togglePinned = useCallback(async () => {
     try {
       setPinned(await setAlwaysOnTop(!pinned));
@@ -317,6 +336,8 @@ export function HomePage() {
         onToggleExpansion={() => void toggleExpansion()}
         onUnlock={() => setShowVaultLockDialog(true)}
         onTogglePin={() => void togglePinned()}
+        onNewWindow={() => void openWindow()}
+        onClose={closeWindow}
         onLock={() => void lock()}
         onSettings={() => setSettingsOpen(true)}
         onMinimize={() => void minimizeMainWindow()}

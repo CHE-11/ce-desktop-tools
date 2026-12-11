@@ -24,7 +24,9 @@ pub fn database() -> PathBuf {
 }
 
 pub fn legacy_files() -> Vec<PathBuf> {
-    cache::find_files(&root().join("storage").join("message"), &|path| cache::has_extension(path, "json"))
+    cache::find_files(&root().join("storage").join("message"), &|path| {
+        cache::has_extension(path, "json")
+    })
 }
 
 /// Reads every assistant message with token counts from the database.
@@ -35,7 +37,8 @@ pub fn read_database(path: &Path) -> Result<Vec<UsageRecord>, String> {
             if !sqlite::table_exists(connection, table) {
                 continue;
             }
-            let mut statement = connection.prepare(&format!("SELECT id, directory FROM {table}"))?;
+            let mut statement =
+                connection.prepare(&format!("SELECT id, directory FROM {table}"))?;
             let rows = statement.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
             })?;
@@ -51,7 +54,8 @@ pub fn read_database(path: &Path) -> Result<Vec<UsageRecord>, String> {
             if !sqlite::table_exists(connection, table) {
                 continue;
             }
-            let mut statement = connection.prepare(&format!("SELECT id, session_id, data FROM {table}"))?;
+            let mut statement =
+                connection.prepare(&format!("SELECT id, session_id, data FROM {table}"))?;
             let rows = statement.query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -80,16 +84,30 @@ pub fn parse_legacy(path: &Path, bytes: &[u8]) -> Vec<UsageRecord> {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return Vec::new();
     };
-    let id = text(&value, "id").map(str::to_string).unwrap_or_else(|| super::file_stem(path));
+    let id = text(&value, "id")
+        .map(str::to_string)
+        .unwrap_or_else(|| super::file_stem(path));
     let session = text(&value, "sessionID")
         .map(str::to_string)
-        .or_else(|| path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).map(str::to_string))
+        .or_else(|| {
+            path.parent()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+        })
         .unwrap_or_default();
-    message_record(&value, &id, &session, None).into_iter().collect()
+    message_record(&value, &id, &session, None)
+        .into_iter()
+        .collect()
 }
 
 /// One assistant message, in either the v1 (`modelID`) or v2 (`model.id`) shape.
-pub fn message_record(value: &Value, id: &str, session: &str, folder: Option<&str>) -> Option<UsageRecord> {
+pub fn message_record(
+    value: &Value,
+    id: &str,
+    session: &str,
+    folder: Option<&str>,
+) -> Option<UsageRecord> {
     if text(value, "role").is_some_and(|role| role != "assistant") {
         return None;
     }
@@ -109,7 +127,11 @@ pub fn message_record(value: &Value, id: &str, session: &str, folder: Option<&st
     let time = value.get("time").unwrap_or(&Value::Null);
     let at = time.get("created").and_then(value_ms)?;
     let model = text(value, "modelID")
-        .or_else(|| value.get("model").and_then(|model| text(model, "id").or_else(|| text(model, "modelID"))))
+        .or_else(|| {
+            value
+                .get("model")
+                .and_then(|model| text(model, "id").or_else(|| text(model, "modelID")))
+        })
         .unwrap_or("unknown");
     let project = value
         .get("path")

@@ -3,6 +3,7 @@ mod always_on_top;
 mod app_calls;
 mod app_settings;
 mod app_shortcuts;
+mod app_window;
 mod ascii;
 mod clipboard;
 mod color_picker;
@@ -284,13 +285,27 @@ fn theme_css(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn always_on_top(app: tauri::AppHandle) -> bool {
-    window_pin::current(&app)
+fn always_on_top(window: tauri::WebviewWindow) -> bool {
+    if window.label() == "main" {
+        return window_pin::current(window.app_handle());
+    }
+    window.is_always_on_top().unwrap_or(false)
 }
 
 #[tauri::command]
-fn set_always_on_top(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
-    window_pin::set(&app, on)
+fn set_always_on_top(window: tauri::WebviewWindow, on: bool) -> Result<bool, String> {
+    if window.label() == "main" {
+        return window_pin::set(window.app_handle(), on);
+    }
+    window
+        .set_always_on_top(on)
+        .map_err(|error| error.to_string())?;
+    Ok(on)
+}
+
+#[tauri::command]
+fn open_app_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    app_window::open(window.app_handle(), app_window::beside(&window))
 }
 
 #[tauri::command]
@@ -1503,6 +1518,24 @@ pub fn run() {
             if args.iter().any(|arg| arg == "--background") {
                 return;
             }
+            // The taskbar icon's right-click menu launches the exe with this
+            // flag. The new process exits, and this one opens the window.
+            if args.iter().any(|arg| arg == app_window::NEW_WINDOW_ARG) {
+                let launched = app.clone();
+                // The callback is inside the single-instance window procedure.
+                // Building the webview on that stack never returns, so do it
+                // from another thread. That thread posts the create back here
+                // once this procedure has finished.
+                std::thread::spawn(move || {
+                    if let Err(error) =
+                        app_window::open(&launched, app_window::beside_open(&launched))
+                    {
+                        eprintln!("ce-desktop-tools could not open a window: {error}");
+                        show_main(&launched);
+                    }
+                });
+                return;
+            }
             show_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -1513,6 +1546,11 @@ pub fn run() {
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     if expansion::is_quitting() {
+                        return;
+                    }
+                    // A popped-out window closes. The first window hides to the tray.
+                    if app_window::is_popout(window.label()) {
+                        expansion::sync_raw_keyboard();
                         return;
                     }
                     api.prevent_close();
@@ -1633,6 +1671,7 @@ pub fn run() {
                 }
             }
             window_pin::install(app.handle());
+            app_window::install(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 file_tools::install(&window);
                 if !startup::started_in_background() {
@@ -1649,6 +1688,7 @@ pub fn run() {
             theme_css,
             always_on_top,
             set_always_on_top,
+            open_app_window,
             app_release,
             app_executable,
             file_tools_expand,

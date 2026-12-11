@@ -18,7 +18,12 @@ pub fn num(value: &Value, key: &str) -> Option<u64> {
     let field = value.get(key)?;
     field
         .as_u64()
-        .or_else(|| field.as_f64().filter(|number| number.is_finite()).map(|number| number.max(0.0) as u64))
+        .or_else(|| {
+            field
+                .as_f64()
+                .filter(|number| number.is_finite())
+                .map(|number| number.max(0.0) as u64)
+        })
         .or_else(|| field.as_str()?.trim().parse().ok())
 }
 
@@ -35,7 +40,11 @@ pub fn float(value: &Value, key: &str) -> Option<f64> {
 }
 
 pub fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key)?.as_str().map(str::trim).filter(|text| !text.is_empty())
+    value
+        .get(key)?
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
 }
 
 pub fn first_text<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
@@ -68,14 +77,34 @@ pub fn generic_tokens(usage: &Value) -> Option<Tokens> {
     if !usage.is_object() {
         return None;
     }
-    let input_raw = first_num(usage, &["input_tokens", "inputTokens", "prompt_tokens", "promptTokens"]);
-    let output = first_num(usage, &["output_tokens", "outputTokens", "completion_tokens", "completionTokens"]);
+    let input_raw = first_num(
+        usage,
+        &[
+            "input_tokens",
+            "inputTokens",
+            "prompt_tokens",
+            "promptTokens",
+        ],
+    );
+    let output = first_num(
+        usage,
+        &[
+            "output_tokens",
+            "outputTokens",
+            "completion_tokens",
+            "completionTokens",
+        ],
+    );
     if input_raw.is_none() && output.is_none() {
         return None;
     }
     let details_cached = ["prompt_tokens_details", "input_tokens_details"]
         .iter()
-        .find_map(|key| usage.get(*key).and_then(|details| num(details, "cached_tokens")));
+        .find_map(|key| {
+            usage
+                .get(*key)
+                .and_then(|details| num(details, "cached_tokens"))
+        });
     let cached = first_num(
         usage,
         &[
@@ -91,23 +120,43 @@ pub fn generic_tokens(usage: &Value) -> Option<Tokens> {
     .unwrap_or(0);
     let cache_write = first_num(
         usage,
-        &["cache_creation_input_tokens", "cache_write_input_tokens", "cacheWriteTokens", "cacheCreationInputTokens"],
+        &[
+            "cache_creation_input_tokens",
+            "cache_write_input_tokens",
+            "cacheWriteTokens",
+            "cacheCreationInputTokens",
+        ],
     )
     .unwrap_or(0);
-    let reasoning = first_num(usage, &["reasoning_tokens", "reasoningTokens", "reasoning_output_tokens"])
-        .or_else(|| {
-            ["completion_tokens_details", "output_tokens_details"]
-                .iter()
-                .find_map(|key| usage.get(*key).and_then(|details| num(details, "reasoning_tokens")))
-        })
-        .unwrap_or(0);
+    let reasoning = first_num(
+        usage,
+        &[
+            "reasoning_tokens",
+            "reasoningTokens",
+            "reasoning_output_tokens",
+        ],
+    )
+    .or_else(|| {
+        ["completion_tokens_details", "output_tokens_details"]
+            .iter()
+            .find_map(|key| {
+                usage
+                    .get(*key)
+                    .and_then(|details| num(details, "reasoning_tokens"))
+            })
+    })
+    .unwrap_or(0);
     let includes_cached = usage.get("prompt_tokens").is_some()
         || usage.get("promptTokens").is_some()
         || usage.get("cached_input_tokens").is_some()
         || details_cached.is_some();
     let input_raw = input_raw.unwrap_or(0);
     Some(Tokens {
-        input: if includes_cached { input_raw.saturating_sub(cached) } else { input_raw },
+        input: if includes_cached {
+            input_raw.saturating_sub(cached)
+        } else {
+            input_raw
+        },
         output: output.unwrap_or(0),
         cache_read: cached,
         cache_write,

@@ -18,10 +18,9 @@ pub enum Failure {
 
 /// Sends the request and returns the JSON body, or what went wrong in words.
 pub async fn json(request: reqwest::RequestBuilder, service: &str) -> Result<Value, Failure> {
-    let response = request
-        .send()
-        .await
-        .map_err(|error| Failure::Other(format!("Couldn't reach {service}: {}", describe(error))))?;
+    let response = request.send().await.map_err(|error| {
+        Failure::Other(format!("Couldn't reach {service}: {}", describe(error)))
+    })?;
     let status = response.status();
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         return Err(Failure::Unauthorized);

@@ -22,7 +22,9 @@ pub fn files() -> (Vec<PathBuf>, PathBuf) {
     let root = root();
     let mut found = Vec::new();
     for folder in ["sessions", "archived_sessions"] {
-        found.extend(cache::find_files(&root.join(folder), &|path| cache::has_extension(path, "jsonl")));
+        found.extend(cache::find_files(&root.join(folder), &|path| {
+            cache::has_extension(path, "jsonl")
+        }));
     }
     (found, root.join("sessions"))
 }
@@ -44,7 +46,10 @@ pub struct CodexParser {
 
 impl LineParser for CodexParser {
     fn line(&mut self, path: &Path, line: &str, out: &mut Vec<UsageRecord>) {
-        if !(line.contains("token_count") || line.contains("session_meta") || line.contains("turn_context")) {
+        if !(line.contains("token_count")
+            || line.contains("session_meta")
+            || line.contains("turn_context"))
+        {
             return;
         }
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
@@ -73,7 +78,10 @@ impl LineParser for CodexParser {
             }
             Some("event_msg") if text(payload, "type") == Some("token_count") => {
                 let at = entry.get("timestamp").and_then(value_ms);
-                if let (Some(at), Some(limits)) = (at, payload.get("rate_limits").filter(|value| value.is_object())) {
+                if let (Some(at), Some(limits)) = (
+                    at,
+                    payload.get("rate_limits").filter(|value| value.is_object()),
+                ) {
                     if self.limits.as_ref().is_none_or(|current| current.at <= at) {
                         self.limits = Some(Snapshot {
                             at,
@@ -85,7 +93,9 @@ impl LineParser for CodexParser {
                     return;
                 };
                 // Codex repeats the last event when nothing new was used.
-                let total = info.get("total_token_usage").and_then(|usage| num(usage, "total_tokens"));
+                let total = info
+                    .get("total_token_usage")
+                    .and_then(|usage| num(usage, "total_tokens"));
                 if total.is_some() && total == self.last_total {
                     return;
                 }
@@ -142,7 +152,12 @@ impl LineParser for CodexParser {
 fn find_model(value: &Value, depth: u8) -> Option<&str> {
     let object = value.as_object()?;
     for key in ["model", "model_slug"] {
-        if let Some(model) = object.get(key).and_then(Value::as_str).map(str::trim).filter(|model| !model.is_empty()) {
+        if let Some(model) = object
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+        {
             return Some(model);
         }
     }
@@ -207,10 +222,19 @@ pub fn parse_limits(snapshot: &Snapshot, now: i64) -> LimitAccount {
         });
     }
     if let Some(credits) = value.get("credits").filter(|credits| {
-        credits.get("has_credits").and_then(Value::as_bool).unwrap_or(false)
-            || credits.get("unlimited").and_then(Value::as_bool).unwrap_or(false)
+        credits
+            .get("has_credits")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || credits
+                .get("unlimited")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
     }) {
-        let unlimited = credits.get("unlimited").and_then(Value::as_bool).unwrap_or(false);
+        let unlimited = credits
+            .get("unlimited")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let balance = credits.get("balance").map(|balance| match balance {
             Value::String(text) => text.clone(),
             other => other.to_string(),
@@ -231,7 +255,11 @@ pub fn parse_limits(snapshot: &Snapshot, now: i64) -> LimitAccount {
         tool: Tool::Codex,
         label: Tool::Codex.label().into(),
         plan: text(value, "plan_type").map(super::claude::title_case),
-        state: if stale { LimitState::Stale } else { LimitState::Ok },
+        state: if stale {
+            LimitState::Stale
+        } else {
+            LimitState::Ok
+        },
         message: if stale {
             Some("From the last Codex request. Codex reports limits only while it runs.".into())
         } else {
@@ -268,7 +296,11 @@ mod tests {
         let mut parser = CodexParser::default();
         let mut out = Vec::new();
         for line in [META, TURN, COUNT, COUNT] {
-            parser.line(Path::new("rollout-2026-12-09T22-44-38-01a25e7b.jsonl"), line, &mut out);
+            parser.line(
+                Path::new("rollout-2026-12-09T22-44-38-01a25e7b.jsonl"),
+                line,
+                &mut out,
+            );
         }
         assert_eq!(out.len(), 1);
         let record = &out[0];
@@ -285,7 +317,10 @@ mod tests {
     fn a_nested_model_is_found() {
         let nested = serde_json::json!({"cwd": "C:\\x", "collaboration_mode": {"settings": {"model": "gpt-5.5"}}});
         assert_eq!(find_model(&nested, 0), Some("gpt-5.5"));
-        assert_eq!(find_model(&serde_json::json!({"model_provider": "openai"}), 0), None);
+        assert_eq!(
+            find_model(&serde_json::json!({"model_provider": "openai"}), 0),
+            None
+        );
     }
 
     #[test]
@@ -312,7 +347,11 @@ mod tests {
 
     #[test]
     fn the_session_id_comes_from_the_file_name_without_metadata() {
-        let name = Path::new("rollout-2026-12-09T22-44-38-01a25e7b-724d-7331-93fb-ed7e83b00f89.jsonl");
-        assert_eq!(session_from_name(name), "01a25e7b-724d-7331-93fb-ed7e83b00f89");
+        let name =
+            Path::new("rollout-2026-12-09T22-44-38-01a25e7b-724d-7331-93fb-ed7e83b00f89.jsonl");
+        assert_eq!(
+            session_from_name(name),
+            "01a25e7b-724d-7331-93fb-ed7e83b00f89"
+        );
     }
 }

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, FolderOpen, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, FolderOpen, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { EnvScope, EnvSnapshot, EnvValueKind, EnvVarEntry } from "../../../../../types/env-editor";
 import { revealPath } from "../../../lib/app-client";
@@ -256,6 +256,7 @@ export function EnvEditor() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [review, setReview] = useState<SaveLine[] | null>(null);
+  const [confirmRefresh, setConfirmRefresh] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -650,6 +651,22 @@ export function EnvEditor() {
     [report, showToast],
   );
 
+  const requestRefresh = useCallback(() => {
+    if (loading) {
+      return;
+    }
+    if (dirty) {
+      setConfirmRefresh(true);
+      return;
+    }
+    void refresh();
+  }, [dirty, loading, refresh]);
+
+  const confirmAndRefresh = useCallback(() => {
+    setConfirmRefresh(false);
+    void refresh();
+  }, [refresh]);
+
   const copyVisible = useCallback(() => {
     const text = sortedDrafts
       .map((draft) => `${scopeWord(draft.scope)} ${pairText(draft.name, draft.values.join(";"))}`)
@@ -753,6 +770,22 @@ export function EnvEditor() {
           >
             <Copy id="env-editor-copy-visible-icon" className="size-3.5" aria-hidden="true" />
             Copy visible
+          </Button>
+          <Button
+            id="env-editor-refresh"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            title={dirty ? "Refresh will lose all changes" : "Refresh environment variables"}
+            aria-label="Refresh"
+            onClick={requestRefresh}
+            className="size-7 px-0"
+          >
+            <RefreshCw
+              id="env-editor-refresh-icon"
+              className={cn("size-3.5", loading && "animate-spin")}
+              aria-hidden="true"
+            />
           </Button>
         </div>
         <div id="env-editor-header-actions" className="flex items-center justify-end gap-2">
@@ -934,6 +967,26 @@ export function EnvEditor() {
           </tbody>
         </table>
       </div>
+      <Dialog
+        id="env-editor-refresh-confirm"
+        title="Refresh environment variables"
+        open={confirmRefresh}
+        onClose={() => setConfirmRefresh(false)}
+        onEnter={confirmAndRefresh}
+        panelClassName="max-w-md"
+      >
+        <p id="env-editor-refresh-confirm-lead" className="text-sm text-zinc-300">
+          Refresh will lose all changes. Please confirm before refreshing.
+        </p>
+        <div id="env-editor-refresh-confirm-actions" className="mt-4 flex justify-end gap-2">
+          <Button id="env-editor-refresh-confirm-cancel" variant="ghost" onClick={() => setConfirmRefresh(false)}>
+            Cancel
+          </Button>
+          <Button id="env-editor-refresh-confirm-ok" variant="primary" autoFocus onClick={confirmAndRefresh}>
+            Refresh
+          </Button>
+        </div>
+      </Dialog>
       <Dialog
         id="env-editor-save-review"
         title="Save environment variables"

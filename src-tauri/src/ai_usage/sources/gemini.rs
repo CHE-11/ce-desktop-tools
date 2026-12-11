@@ -24,7 +24,10 @@ pub fn files() -> (Vec<PathBuf>, PathBuf) {
     let tmp = root().join("tmp");
     let found = cache::find_files(&tmp, &|path| {
         cache::has_extension(path, "json")
-            && path.parent().and_then(Path::file_name).is_some_and(|name| name == "chats")
+            && path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "chats")
     });
     (found, tmp)
 }
@@ -33,7 +36,11 @@ pub fn parse(path: &Path, bytes: &[u8]) -> Vec<UsageRecord> {
     let Ok(chat) = serde_json::from_slice::<Value>(bytes) else {
         return Vec::new();
     };
-    let session: Arc<str> = Arc::from(text(&chat, "sessionId").map(str::to_string).unwrap_or_else(|| file_stem(path)));
+    let session: Arc<str> = Arc::from(
+        text(&chat, "sessionId")
+            .map(str::to_string)
+            .unwrap_or_else(|| file_stem(path)),
+    );
     // `tmp/<project>/chats/<file>.json`. Gemini names the folder after a hash or a short project name.
     let project: Arc<str> = Arc::from(
         path.parent()
@@ -42,7 +49,10 @@ pub fn parse(path: &Path, bytes: &[u8]) -> Vec<UsageRecord> {
             .and_then(|name| name.to_str())
             .unwrap_or_default(),
     );
-    let fallback_at = chat.get("lastUpdated").or_else(|| chat.get("startTime")).and_then(value_ms);
+    let fallback_at = chat
+        .get("lastUpdated")
+        .or_else(|| chat.get("startTime"))
+        .and_then(value_ms);
     let mut out = Vec::new();
     let Some(messages) = chat.get("messages").and_then(Value::as_array) else {
         return out;
@@ -92,13 +102,25 @@ pub async fn limits(client: &reqwest::Client) -> LimitAccount {
         );
     };
     let Ok(creds) = serde_json::from_slice::<Value>(&bytes) else {
-        return LimitAccount::status(Tool::Gemini, LimitState::Error, "The Gemini CLI sign-in file isn't valid JSON.");
+        return LimitAccount::status(
+            Tool::Gemini,
+            LimitState::Error,
+            "The Gemini CLI sign-in file isn't valid JSON.",
+        );
     };
     let Some(token) = text(&creds, "access_token").map(str::to_string) else {
-        return LimitAccount::status(Tool::Gemini, LimitState::NotSignedIn, "The Gemini CLI sign-in has no access token.");
+        return LimitAccount::status(
+            Tool::Gemini,
+            LimitState::NotSignedIn,
+            "The Gemini CLI sign-in has no access token.",
+        );
     };
     let now = now_ms();
-    if creds.get("expiry_date").and_then(value_ms).is_some_and(|expiry| expiry <= now) {
+    if creds
+        .get("expiry_date")
+        .and_then(value_ms)
+        .is_some_and(|expiry| expiry <= now)
+    {
         return LimitAccount::status(
             Tool::Gemini,
             LimitState::Expired,
@@ -185,7 +207,11 @@ pub fn parse_limits(body: &Value, now: i64) -> LimitAccount {
             });
         }
     }
-    windows.sort_by(|a, b| b.used_percent.partial_cmp(&a.used_percent).unwrap_or(std::cmp::Ordering::Equal));
+    windows.sort_by(|a, b| {
+        b.used_percent
+            .partial_cmp(&a.used_percent)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     LimitAccount {
         tool: Tool::Gemini,
         label: Tool::Gemini.label().into(),
@@ -212,7 +238,10 @@ mod tests {
             {"id":"a1","type":"gemini","model":"gemini-2.5-pro","timestamp":"2026-12-10T01:00:05Z",
              "tokens":{"input":1000,"output":100,"cached":600,"thoughts":40,"tool":0,"total":1140}}
         ]}"#;
-        let records = parse(Path::new("C:/u/.gemini/tmp/abc123/chats/session-1.json"), chat);
+        let records = parse(
+            Path::new("C:/u/.gemini/tmp/abc123/chats/session-1.json"),
+            chat,
+        );
         assert_eq!(records.len(), 1);
         let record = &records[0];
         assert_eq!(record.tokens.input, 400);

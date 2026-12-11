@@ -7,3 +7,7 @@ export function alwaysOnTop() {
 export function setAlwaysOnTop(on: boolean) {
   return invoke<boolean>("set_always_on_top", { on });
 }
+
+export function openAppWindow() {
+  return invoke<void>("open_app_window");
+}

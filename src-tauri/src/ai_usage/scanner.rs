@@ -29,7 +29,15 @@ impl Scanner {
         } else {
             let (files, folder) = claude::files();
             let failed = self.claude.refresh(files);
-            statuses.push((Tool::Claude, file_status(folder, self.claude.len(), failed, self.claude.records().next().is_some())));
+            statuses.push((
+                Tool::Claude,
+                file_status(
+                    folder,
+                    self.claude.len(),
+                    failed,
+                    self.claude.records().next().is_some(),
+                ),
+            ));
         }
 
         if hidden.contains(&Tool::Codex) {
@@ -37,7 +45,15 @@ impl Scanner {
         } else {
             let (files, folder) = codex::files();
             let failed = self.codex.refresh(files);
-            statuses.push((Tool::Codex, file_status(Some(folder), self.codex.len(), failed, self.codex.records().next().is_some())));
+            statuses.push((
+                Tool::Codex,
+                file_status(
+                    Some(folder),
+                    self.codex.len(),
+                    failed,
+                    self.codex.records().next().is_some(),
+                ),
+            ));
         }
 
         if hidden.contains(&Tool::Gemini) {
@@ -45,7 +61,15 @@ impl Scanner {
         } else {
             let (files, folder) = gemini::files();
             let failed = self.gemini.refresh(files, gemini::parse);
-            statuses.push((Tool::Gemini, file_status(Some(folder), self.gemini.len(), failed, self.gemini.records().next().is_some())));
+            statuses.push((
+                Tool::Gemini,
+                file_status(
+                    Some(folder),
+                    self.gemini.len(),
+                    failed,
+                    self.gemini.records().next().is_some(),
+                ),
+            ));
         }
 
         if hidden.contains(&Tool::Opencode) {
@@ -60,7 +84,15 @@ impl Scanner {
         } else {
             let (files, folder) = copilot::files();
             let failed = self.copilot.refresh(files, copilot::parse);
-            statuses.push((Tool::Copilot, file_status(Some(folder), self.copilot.len(), failed, self.copilot.records().next().is_some())));
+            statuses.push((
+                Tool::Copilot,
+                file_status(
+                    Some(folder),
+                    self.copilot.len(),
+                    failed,
+                    self.copilot.records().next().is_some(),
+                ),
+            ));
         }
 
         if hidden.contains(&Tool::Grok) {
@@ -68,9 +100,17 @@ impl Scanner {
         } else {
             let (files, folder) = grok::files();
             let failed = self.grok.refresh(files);
-            let mut status = file_status(Some(folder), self.grok.len(), failed, self.grok.records().next().is_some());
+            let mut status = file_status(
+                Some(folder),
+                self.grok.len(),
+                failed,
+                self.grok.records().next().is_some(),
+            );
             if status.state == SourceState::NoData {
-                status.message = Some("Grok Build hasn't written any token usage to its logs on this computer yet.".into());
+                status.message = Some(
+                    "Grok Build hasn't written any token usage to its logs on this computer yet."
+                        .into(),
+                );
             }
             statuses.push((Tool::Grok, status));
         }
@@ -93,12 +133,19 @@ impl Scanner {
         } else {
             self.opencode_db.clear();
         }
-        let failed = self.opencode_legacy.refresh(opencode::legacy_files(), opencode::parse_legacy);
-        let has_data = !self.opencode_db.records.is_empty() || self.opencode_legacy.records().next().is_some();
+        let failed = self
+            .opencode_legacy
+            .refresh(opencode::legacy_files(), opencode::parse_legacy);
+        let has_data =
+            !self.opencode_db.records.is_empty() || self.opencode_legacy.records().next().is_some();
         let files = self.opencode_legacy.len() + usize::from(database.is_file());
         let mut status = file_status(Some(folder), files, failed, has_data);
         if let Some(message) = error {
-            status.state = if has_data { status.state } else { SourceState::Error };
+            status.state = if has_data {
+                status.state
+            } else {
+                SourceState::Error
+            };
             status.message = Some(message);
         }
         status
@@ -130,9 +177,17 @@ fn file_status(folder: Option<PathBuf>, files: usize, failed: u32, has_data: boo
     let mut status = if has_data {
         ToolStatus::new(SourceState::Ok, None, data_path)
     } else if exists {
-        ToolStatus::new(SourceState::NoData, Some("No token usage found yet.".into()), data_path)
+        ToolStatus::new(
+            SourceState::NoData,
+            Some("No token usage found yet.".into()),
+            data_path,
+        )
     } else {
-        ToolStatus::new(SourceState::NotInstalled, Some("No data folder found on this computer.".into()), data_path)
+        ToolStatus::new(
+            SourceState::NotInstalled,
+            Some("No data folder found on this computer.".into()),
+            data_path,
+        )
     };
     status.files = files as u32;
     if failed > 0 {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{reuse, file_stem};
+use super::{file_stem, reuse};
 use crate::ai_usage::cache::{self, LineParser, env_path, home};
 use crate::ai_usage::http::{self, Failure};
 use crate::ai_usage::model::{LimitAccount, LimitState, LimitWindow, Tokens, Tool, UsageRecord};
@@ -41,10 +41,15 @@ pub fn files() -> (Vec<PathBuf>, Option<PathBuf>) {
         let projects = root.join("projects");
         if projects.is_dir() {
             root_seen.get_or_insert(projects.clone());
-            found.extend(cache::find_files(&projects, &|path| cache::has_extension(path, "jsonl")));
+            found.extend(cache::find_files(&projects, &|path| {
+                cache::has_extension(path, "jsonl")
+            }));
         }
     }
-    (found, root_seen.or_else(|| roots().into_iter().next().map(|root| root.join("projects"))))
+    (
+        found,
+        root_seen.or_else(|| roots().into_iter().next().map(|root| root.join("projects"))),
+    )
 }
 
 #[derive(Deserialize)]
@@ -115,9 +120,10 @@ impl LineParser for ClaudeParser {
             return;
         };
         // Streaming writes one line per content block, all with the same message id and usage.
-        let dedupe = message.id.as_deref().map(|id| {
-            cache::hash_key(&["claude", id, entry.request_id.as_deref().unwrap_or("")])
-        });
+        let dedupe = message
+            .id
+            .as_deref()
+            .map(|id| cache::hash_key(&["claude", id, entry.request_id.as_deref().unwrap_or("")]));
         if dedupe.is_some_and(|key| !self.seen.insert(key)) {
             return;
         }
@@ -144,7 +150,10 @@ struct Credentials {
 }
 
 fn credentials() -> Result<Option<Credentials>, String> {
-    let mut candidates: Vec<PathBuf> = roots().into_iter().map(|root| root.join(".credentials.json")).collect();
+    let mut candidates: Vec<PathBuf> = roots()
+        .into_iter()
+        .map(|root| root.join(".credentials.json"))
+        .collect();
     if let Some(dir) = env_path("CLAUDE_CONFIG_DIR") {
         candidates.insert(0, dir.join(".credentials.json"));
     }
@@ -152,11 +161,16 @@ fn credentials() -> Result<Option<Credentials>, String> {
         if !path.is_file() {
             continue;
         }
-        let bytes = std::fs::read(&path).map_err(|error| format!("Couldn't read the Claude Code sign-in: {error}"))?;
-        let value: Value =
-            serde_json::from_slice(&bytes).map_err(|_| "The Claude Code sign-in file isn't valid JSON.".to_string())?;
+        let bytes = std::fs::read(&path)
+            .map_err(|error| format!("Couldn't read the Claude Code sign-in: {error}"))?;
+        let value: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| "The Claude Code sign-in file isn't valid JSON.".to_string())?;
         let oauth = value.get("claudeAiOauth").unwrap_or(&Value::Null);
-        let Some(token) = oauth.get("accessToken").and_then(Value::as_str).filter(|token| !token.is_empty()) else {
+        let Some(token) = oauth
+            .get("accessToken")
+            .and_then(Value::as_str)
+            .filter(|token| !token.is_empty())
+        else {
             continue;
         };
         return Ok(Some(Credentials {
@@ -213,7 +227,9 @@ pub async fn limits(client: &reqwest::Client) -> LimitAccount {
             LimitState::Expired,
             "Anthropic didn't accept the Claude Code sign-in. Open Claude Code once to refresh it.",
         ),
-        Err(Failure::Other(message)) => LimitAccount::status(Tool::Claude, LimitState::Error, message),
+        Err(Failure::Other(message)) => {
+            LimitAccount::status(Tool::Claude, LimitState::Error, message)
+        }
     };
     account.plan = credentials.plan;
     account
@@ -244,10 +260,19 @@ pub fn parse_limits(body: &Value, now: i64) -> LimitAccount {
         });
     }
     if let Some(extra) = body.get("extra_usage").filter(|extra| {
-        extra.get("is_enabled").and_then(Value::as_bool).unwrap_or(false)
+        extra
+            .get("is_enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }) {
-        let used = extra.get("used_credits").and_then(Value::as_f64).map(|cents| cents / 100.0);
-        let limit = extra.get("monthly_limit").and_then(Value::as_f64).map(|cents| cents / 100.0);
+        let used = extra
+            .get("used_credits")
+            .and_then(Value::as_f64)
+            .map(|cents| cents / 100.0);
+        let limit = extra
+            .get("monthly_limit")
+            .and_then(Value::as_f64)
+            .map(|cents| cents / 100.0);
         windows.push(LimitWindow {
             id: "extra_usage".into(),
             label: "Extra usage".into(),

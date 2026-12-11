@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
-use model::{AiUsageSnapshot, LimitAccount, LimitState, SourceState, Tool, ToolStatus, UsageRecord};
+use model::{
+    AiUsageSnapshot, LimitAccount, LimitState, SourceState, Tool, ToolStatus, UsageRecord,
+};
 use scanner::Scanner;
 use sources::{claude, codex, copilot, cursor, gemini, grok, opencode};
 
@@ -78,7 +80,10 @@ impl AiUsageFile {
     }
 
     fn hidden(&self) -> HashSet<Tool> {
-        self.hidden_tools.iter().filter_map(|id| Tool::from_id(id)).collect()
+        self.hidden_tools
+            .iter()
+            .filter_map(|id| Tool::from_id(id))
+            .collect()
     }
 }
 
@@ -103,7 +108,12 @@ pub struct AiUsage {
 }
 
 impl AiUsage {
-    fn snapshot(&self, settings: &AiUsageFile, range: &str, offset_minutes: i32) -> AiUsageSnapshot {
+    fn snapshot(
+        &self,
+        settings: &AiUsageFile,
+        range: &str,
+        offset_minutes: i32,
+    ) -> AiUsageSnapshot {
         let hidden = settings.hidden();
         let now = time::now_ms();
         let range = aggregate::Range::parse(range);
@@ -118,7 +128,11 @@ impl AiUsage {
         statuses.sort_by_key(|(tool, _)| Tool::ALL.iter().position(|item| item == tool));
 
         let cursor_records: &[UsageRecord] =
-            if settings.live_limits && !hidden.contains(&Tool::Cursor) { &remote.cursor_records } else { &[] };
+            if settings.live_limits && !hidden.contains(&Tool::Cursor) {
+                &remote.cursor_records
+            } else {
+                &[]
+            };
         let built = aggregate::build(
             scanner.records().chain(cursor_records.iter()),
             &statuses,
@@ -154,7 +168,9 @@ impl AiUsage {
                     .iter()
                     .find(|account| account.tool == tool)
                     .cloned()
-                    .unwrap_or_else(|| LimitAccount::status(tool, LimitState::Checking, "Checking plan limits…")),
+                    .unwrap_or_else(|| {
+                        LimitAccount::status(tool, LimitState::Checking, "Checking plan limits…")
+                    }),
             };
             limits.push(account);
         }
@@ -185,9 +201,9 @@ impl AiUsage {
         let Some(fetched) = remote.fetched_at else {
             return true;
         };
-        let missing = REMOTE_TOOLS
-            .iter()
-            .any(|tool| !hidden.contains(tool) && !remote.accounts.iter().any(|account| account.tool == *tool));
+        let missing = REMOTE_TOOLS.iter().any(|tool| {
+            !hidden.contains(tool) && !remote.accounts.iter().any(|account| account.tool == *tool)
+        });
         missing || time::now_ms() - fetched >= settings.refresh_minutes as i64 * 60_000
     }
 
@@ -212,12 +228,18 @@ fn cursor_status(settings: &AiUsageFile, remote: &Remote) -> ToolStatus {
     if !settings.live_limits {
         return ToolStatus::new(
             SourceState::NoData,
-            Some("Cursor keeps usage in your Cursor account. Turn on live limits to load it.".into()),
+            Some(
+                "Cursor keeps usage in your Cursor account. Turn on live limits to load it.".into(),
+            ),
             data_path,
         );
     }
     remote.cursor_status.clone().unwrap_or_else(|| {
-        ToolStatus::new(SourceState::NoData, Some("Loading usage from your Cursor account…".into()), data_path)
+        ToolStatus::new(
+            SourceState::NoData,
+            Some("Loading usage from your Cursor account…".into()),
+            data_path,
+        )
     })
 }
 
@@ -277,8 +299,16 @@ async fn fetch_remote(hidden: &HashSet<Tool>) -> Remote {
                 cursor_status = Some(status);
             }
             Err(_) => {
-                accounts.push(LimitAccount::status(Tool::Cursor, LimitState::Error, stopped));
-                cursor_status = Some(ToolStatus::new(SourceState::Error, Some(stopped.into()), None));
+                accounts.push(LimitAccount::status(
+                    Tool::Cursor,
+                    LimitState::Error,
+                    stopped,
+                ));
+                cursor_status = Some(ToolStatus::new(
+                    SourceState::Error,
+                    Some(stopped.into()),
+                    None,
+                ));
             }
         }
     }
@@ -290,7 +320,10 @@ async fn fetch_remote(hidden: &HashSet<Tool>) -> Remote {
     }
 }
 
-async fn fetch_cursor(client: &reqwest::Client, now: i64) -> (LimitAccount, Vec<UsageRecord>, ToolStatus) {
+async fn fetch_cursor(
+    client: &reqwest::Client,
+    now: i64,
+) -> (LimitAccount, Vec<UsageRecord>, ToolStatus) {
     let data_path = cursor::database().map(|path| path.display().to_string());
     let auth = tauri::async_runtime::spawn_blocking(cursor::auth)
         .await
@@ -304,7 +337,11 @@ async fn fetch_cursor(client: &reqwest::Client, now: i64) -> (LimitAccount, Vec<
             } else {
                 "Cursor isn't installed on this computer."
             };
-            let state = if installed { SourceState::NoData } else { SourceState::NotInstalled };
+            let state = if installed {
+                SourceState::NoData
+            } else {
+                SourceState::NotInstalled
+            };
             return (
                 LimitAccount::status(Tool::Cursor, LimitState::NotSignedIn, message),
                 Vec::new(),
@@ -321,8 +358,12 @@ async fn fetch_cursor(client: &reqwest::Client, now: i64) -> (LimitAccount, Vec<
     };
     let fetched = cursor::fetch(client, auth, now).await;
     let status = match (&fetched.usage_error, fetched.records.is_empty()) {
-        (Some(message), true) => ToolStatus::new(SourceState::Error, Some(message.clone()), data_path),
-        (Some(message), false) => ToolStatus::new(SourceState::Ok, Some(message.clone()), data_path),
+        (Some(message), true) => {
+            ToolStatus::new(SourceState::Error, Some(message.clone()), data_path)
+        }
+        (Some(message), false) => {
+            ToolStatus::new(SourceState::Ok, Some(message.clone()), data_path)
+        }
         (None, true) => ToolStatus::new(
             SourceState::NoData,
             Some("Your Cursor account has no usage in the last month.".into()),
@@ -335,12 +376,21 @@ async fn fetch_cursor(client: &reqwest::Client, now: i64) -> (LimitAccount, Vec<
 
 fn tool_folder(tool: Tool) -> Option<PathBuf> {
     let candidates: Vec<PathBuf> = match tool {
-        Tool::Claude => claude::roots().into_iter().flat_map(|root| [root.join("projects"), root]).collect(),
+        Tool::Claude => claude::roots()
+            .into_iter()
+            .flat_map(|root| [root.join("projects"), root])
+            .collect(),
         Tool::Codex => vec![codex::root().join("sessions"), codex::root()],
-        Tool::Cursor => cursor::database().and_then(|path| path.parent().map(PathBuf::from)).into_iter().collect(),
+        Tool::Cursor => cursor::database()
+            .and_then(|path| path.parent().map(PathBuf::from))
+            .into_iter()
+            .collect(),
         Tool::Gemini => vec![gemini::root().join("tmp"), gemini::root()],
         Tool::Opencode => vec![opencode::root()],
-        Tool::Copilot => vec![copilot::cli_root().join("session-state"), copilot::cli_root()],
+        Tool::Copilot => vec![
+            copilot::cli_root().join("session-state"),
+            copilot::cli_root(),
+        ],
         Tool::Grok => vec![grok::root().join("sessions"), grok::root()],
     };
     candidates.into_iter().find(|path| path.is_dir())
@@ -378,7 +428,10 @@ pub async fn ai_usage_snapshot(
 }
 
 #[tauri::command]
-pub async fn ai_usage_refresh_limits(app: AppHandle, usage: State<'_, AiUsage>) -> Result<(), String> {
+pub async fn ai_usage_refresh_limits(
+    app: AppHandle,
+    usage: State<'_, AiUsage>,
+) -> Result<(), String> {
     let usage = usage.inner().clone();
     let settings = {
         let app = app.clone();
@@ -399,7 +452,10 @@ pub fn ai_usage_settings(app: AppHandle) -> Result<AiUsageFile, String> {
 }
 
 #[tauri::command]
-pub async fn ai_usage_settings_save(app: AppHandle, settings: AiUsageFile) -> Result<AiUsageFile, String> {
+pub async fn ai_usage_settings_save(
+    app: AppHandle,
+    settings: AiUsageFile,
+) -> Result<AiUsageFile, String> {
     tauri::async_runtime::spawn_blocking(move || crate::app_settings::save_ai_usage(&app, settings))
         .await
         .map_err(|error| error.to_string())?
@@ -408,7 +464,8 @@ pub async fn ai_usage_settings_save(app: AppHandle, settings: AiUsageFile) -> Re
 #[tauri::command]
 pub fn ai_usage_open_folder(tool: String) -> Result<(), String> {
     let tool = Tool::from_id(&tool).ok_or_else(|| format!("Unknown AI tool: {tool}"))?;
-    let folder = tool_folder(tool).ok_or_else(|| format!("{} has no data folder on this computer.", tool.label()))?;
+    let folder = tool_folder(tool)
+        .ok_or_else(|| format!("{} has no data folder on this computer.", tool.label()))?;
     std::process::Command::new("explorer")
         .arg(&folder)
         .spawn()
@@ -417,7 +474,9 @@ pub fn ai_usage_open_folder(tool: String) -> Result<(), String> {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]
@@ -435,7 +494,10 @@ mod tests {
         odd.normalize();
         assert!(!odd.live_limits);
         assert_eq!(odd.refresh_minutes, DEFAULT_REFRESH_MINUTES);
-        assert_eq!(odd.hidden_tools, vec!["grok".to_string(), "future-tool".to_string()]);
+        assert_eq!(
+            odd.hidden_tools,
+            vec!["grok".to_string(), "future-tool".to_string()]
+        );
         assert_eq!(odd.hidden(), HashSet::from([Tool::Grok]));
 
         let mut current = odd.clone();

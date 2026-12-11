@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::model::{
-    DailyBucket, ModelUsage, ProjectUsage, SessionUsage, ToolUsage, Tokens, Tool, ToolStatus, UsageRecord, UsageTotals,
+    DailyBucket, ModelUsage, ProjectUsage, SessionUsage, Tokens, Tool, ToolStatus, ToolUsage,
+    UsageRecord, UsageTotals,
 };
 use super::pricing;
 use super::time::{civil_from_days, day_label, days_from_civil, local_day};
@@ -115,7 +116,9 @@ pub struct Built {
 
 /// Reported cost when the tool gives one, otherwise the list-price estimate.
 fn record_cost(record: &UsageRecord) -> Option<f64> {
-    record.cost.or_else(|| pricing::cost(&record.model, &record.tokens))
+    record
+        .cost
+        .or_else(|| pricing::cost(&record.model, &record.tokens))
 }
 
 pub fn build<'a>(
@@ -172,7 +175,9 @@ pub fn build<'a>(
             project.sum.add(record, cost);
             project.tools.insert(record.tool);
             if !record.session.is_empty() {
-                project.sessions.insert((record.tool, record.session.to_string()));
+                project
+                    .sessions
+                    .insert((record.tool, record.session.to_string()));
             }
         }
 
@@ -214,8 +219,17 @@ pub fn build<'a>(
             last_active: sum.last,
         })
         .collect();
-    model_list.sort_by(|a, b| b.tokens.total.cmp(&a.tokens.total).then_with(|| a.model.cmp(&b.model)));
-    let daily_models: Vec<String> = model_list.iter().take(DAILY_MODELS).map(|model| model.model.clone()).collect();
+    model_list.sort_by(|a, b| {
+        b.tokens
+            .total
+            .cmp(&a.tokens.total)
+            .then_with(|| a.model.cmp(&b.model))
+    });
+    let daily_models: Vec<String> = model_list
+        .iter()
+        .take(DAILY_MODELS)
+        .map(|model| model.model.clone())
+        .collect();
     let named: HashSet<&str> = daily_models.iter().map(String::as_str).collect();
 
     let daily = daily_buckets(days, first_day, today, &named);
@@ -284,7 +298,10 @@ pub fn build<'a>(
     session_list.sort_by(|a, b| b.last_active.cmp(&a.last_active));
     session_list.truncate(MAX_SESSIONS);
 
-    let active_tools = tool_list.iter().filter(|tool| tool.tokens.total > 0 || tool.requests > 0).count() as u32;
+    let active_tools = tool_list
+        .iter()
+        .filter(|tool| tool.tokens.total > 0 || tool.requests > 0)
+        .count() as u32;
     Built {
         totals: UsageTotals {
             tokens: totals.tokens.into(),
@@ -313,14 +330,21 @@ fn daily_buckets(
     named: &HashSet<&str>,
 ) -> Vec<DailyBucket> {
     let earliest = days.keys().next().copied().unwrap_or(today);
-    let start = first_day.unwrap_or(earliest).max(today - MAX_DAYS + 1).min(today);
+    let start = first_day
+        .unwrap_or(earliest)
+        .max(today - MAX_DAYS + 1)
+        .min(today);
     (start..=today)
         .map(|day| {
             let sum = days.remove(&day).unwrap_or_default();
             let mut by_model = BTreeMap::new();
             let mut by_model_cost = BTreeMap::new();
             for (model, (tokens, cost)) in sum.by_model {
-                let key = if named.contains(model.as_str()) { model } else { OTHER_MODEL.to_string() };
+                let key = if named.contains(model.as_str()) {
+                    model
+                } else {
+                    OTHER_MODEL.to_string()
+                };
                 *by_model.entry(key.clone()).or_insert(0) += tokens;
                 *by_model_cost.entry(key).or_insert(0.0) += cost;
             }
@@ -353,7 +377,15 @@ mod tests {
     use crate::ai_usage::time::parse_iso;
     use std::sync::Arc;
 
-    fn record(tool: Tool, at: &str, model: &str, session: &str, project: &str, input: u64, dedupe: Option<u64>) -> UsageRecord {
+    fn record(
+        tool: Tool,
+        at: &str,
+        model: &str,
+        session: &str,
+        project: &str,
+        input: u64,
+        dedupe: Option<u64>,
+    ) -> UsageRecord {
         UsageRecord {
             tool,
             at: parse_iso(at).unwrap(),
@@ -382,10 +414,42 @@ mod tests {
     fn ranges_filter_by_local_day_and_duplicates_count_once() {
         let now = parse_iso("2026-12-10T17:35:00Z").unwrap();
         let records = vec![
-            record(Tool::Claude, "2026-12-10T17:30:00Z", "claude-sonnet-4-5", "s1", "C:\\Repos\\app", 1000, Some(1)),
-            record(Tool::Claude, "2026-12-10T17:31:00Z", "claude-sonnet-4-5", "s1", "C:\\Repos\\app", 1000, Some(1)),
-            record(Tool::Codex, "2026-12-09T12:00:00Z", "gpt-5-codex", "c1", "C:\\Repos\\api", 500, None),
-            record(Tool::Codex, "2026-11-01T12:00:00Z", "mystery", "c2", "", 100, None),
+            record(
+                Tool::Claude,
+                "2026-12-10T17:30:00Z",
+                "claude-sonnet-4-5",
+                "s1",
+                "C:\\Repos\\app",
+                1000,
+                Some(1),
+            ),
+            record(
+                Tool::Claude,
+                "2026-12-10T17:31:00Z",
+                "claude-sonnet-4-5",
+                "s1",
+                "C:\\Repos\\app",
+                1000,
+                Some(1),
+            ),
+            record(
+                Tool::Codex,
+                "2026-12-09T12:00:00Z",
+                "gpt-5-codex",
+                "c1",
+                "C:\\Repos\\api",
+                500,
+                None,
+            ),
+            record(
+                Tool::Codex,
+                "2026-11-01T12:00:00Z",
+                "mystery",
+                "c2",
+                "",
+                100,
+                None,
+            ),
         ];
 
         let today = build(records.iter(), &statuses(), Range::Today, -420, now);
@@ -407,14 +471,26 @@ mod tests {
         assert_eq!(all.totals.unpriced_tokens, 110);
         assert_eq!(all.daily.first().unwrap().day, "2026-11-01");
         assert_eq!(all.daily.last().unwrap().day, "2026-12-10");
-        let mystery = all.models.iter().find(|model| model.model == "mystery").unwrap();
+        let mystery = all
+            .models
+            .iter()
+            .find(|model| model.model == "mystery")
+            .unwrap();
         assert!(!mystery.priced);
     }
 
     #[test]
     fn this_month_starts_on_the_first() {
         let now = parse_iso("2026-12-10T18:00:00Z").unwrap();
-        let records = vec![record(Tool::Claude, "2026-11-30T12:00:00Z", "claude-sonnet-4-5", "s", "", 1, None)];
+        let records = vec![record(
+            Tool::Claude,
+            "2026-11-30T12:00:00Z",
+            "claude-sonnet-4-5",
+            "s",
+            "",
+            1,
+            None,
+        )];
         let month = build(records.iter(), &statuses(), Range::ThisMonth, 0, now);
         assert_eq!(month.totals.tokens.total, 0);
         assert_eq!(month.daily.first().unwrap().day, "2026-12-01");

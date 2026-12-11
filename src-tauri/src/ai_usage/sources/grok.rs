@@ -17,7 +17,9 @@ pub fn root() -> PathBuf {
 
 pub fn files() -> (Vec<PathBuf>, PathBuf) {
     let root = root();
-    let mut found = cache::find_files(&root.join("sessions"), &|path| cache::has_extension(path, "jsonl"));
+    let mut found = cache::find_files(&root.join("sessions"), &|path| {
+        cache::has_extension(path, "jsonl")
+    });
     let unified = root.join("logs").join("unified.jsonl");
     if unified.is_file() {
         found.push(unified);
@@ -32,7 +34,14 @@ pub struct GrokParser {
     model: Option<Arc<str>>,
 }
 
-const USAGE_KEYS: [&str; 6] = ["usage", "token_usage", "tokenUsage", "tokens", "message", "response"];
+const USAGE_KEYS: [&str; 6] = [
+    "usage",
+    "token_usage",
+    "tokenUsage",
+    "tokens",
+    "message",
+    "response",
+];
 
 impl LineParser for GrokParser {
     fn line(&mut self, path: &Path, line: &str, out: &mut Vec<UsageRecord>) {
@@ -42,12 +51,25 @@ impl LineParser for GrokParser {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             return;
         };
-        let containers = [Some(&entry), entry.get("ctx"), entry.get("data"), entry.get("payload")];
+        let containers = [
+            Some(&entry),
+            entry.get("ctx"),
+            entry.get("data"),
+            entry.get("payload"),
+        ];
         for container in containers.into_iter().flatten() {
             if let Some(cwd) = first_text(container, &["cwd", "workspace", "project_dir"]) {
                 reuse(&mut self.project, cwd);
             }
-            if let Some(id) = first_text(container, &["session_id", "sessionId", "conversation_id", "conversationId"]) {
+            if let Some(id) = first_text(
+                container,
+                &[
+                    "session_id",
+                    "sessionId",
+                    "conversation_id",
+                    "conversationId",
+                ],
+            ) {
                 reuse(&mut self.session, id);
             }
             if let Some(model) = first_text(container, &["model", "model_id", "modelId"]) {

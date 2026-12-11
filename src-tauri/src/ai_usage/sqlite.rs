@@ -4,12 +4,17 @@ use rusqlite::{Connection, OpenFlags};
 
 /// Opens another app's database without taking a write lock. If the app holds it in a way
 /// that blocks a read-only open, the database and its write-ahead log are copied first.
-pub fn read<T>(path: &Path, query: impl Fn(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+pub fn read<T>(
+    path: &Path,
+    query: impl Fn(&Connection) -> rusqlite::Result<T>,
+) -> Result<T, String> {
     match open(path).and_then(|connection| query(&connection)) {
         Ok(value) => Ok(value),
         Err(first) => {
-            let copy = Copy::new(path).map_err(|error| format!("Couldn't read {}: {first} ({error})", path.display()))?;
-            let connection = open(&copy.database).map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+            let copy = Copy::new(path)
+                .map_err(|error| format!("Couldn't read {}: {first} ({error})", path.display()))?;
+            let connection = open(&copy.database)
+                .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
             query(&connection).map_err(|error| format!("Couldn't read {}: {error}", path.display()))
         }
     }
@@ -18,7 +23,9 @@ pub fn read<T>(path: &Path, query: impl Fn(&Connection) -> rusqlite::Result<T>) 
 fn open(path: &Path) -> rusqlite::Result<Connection> {
     let connection = Connection::open_with_flags(
         path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_URI,
     )?;
     connection.busy_timeout(std::time::Duration::from_millis(1500))?;
     Ok(connection)
@@ -63,7 +70,10 @@ impl Copy {
         for suffix in ["-wal", "-shm"] {
             let source = PathBuf::from(format!("{}{suffix}", path.display()));
             if source.is_file() {
-                let _ = std::fs::copy(&source, PathBuf::from(format!("{}{suffix}", database.display())));
+                let _ = std::fs::copy(
+                    &source,
+                    PathBuf::from(format!("{}{suffix}", database.display())),
+                );
             }
         }
         Ok(Self { folder, database })

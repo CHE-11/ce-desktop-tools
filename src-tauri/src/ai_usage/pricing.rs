@@ -13,7 +13,13 @@ struct Price {
     cache_write: f64,
 }
 
-const fn price(prefix: &'static str, input: f64, output: f64, cache_read: f64, cache_write: f64) -> Price {
+const fn price(
+    prefix: &'static str,
+    input: f64,
+    output: f64,
+    cache_read: f64,
+    cache_write: f64,
+) -> Price {
     Price {
         prefix,
         input,
@@ -191,7 +197,11 @@ const PRICES: &[Price] = &[
 /// `anthropic.`, and turns dots into dashes so `claude-opus-4.5` and `claude-opus-4-5` match.
 pub fn normalize(model: &str) -> String {
     let lower = model.trim().to_ascii_lowercase();
-    let name = lower.rsplit('/').next().unwrap_or(&lower).replace(['.', '_'], "-");
+    let name = lower
+        .rsplit('/')
+        .next()
+        .unwrap_or(&lower)
+        .replace(['.', '_'], "-");
     match name.strip_prefix("anthropic-") {
         Some(rest) => rest.to_string(),
         None => name,

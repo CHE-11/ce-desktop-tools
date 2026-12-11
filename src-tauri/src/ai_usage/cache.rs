@@ -163,7 +163,11 @@ impl<S: LineParser> JsonlCache<S> {
     }
 }
 
-fn read_jsonl<S: LineParser>(path: &Path, now: Stamp, previous: Option<JsonlFile<S>>) -> Option<JsonlFile<S>> {
+fn read_jsonl<S: LineParser>(
+    path: &Path,
+    now: Stamp,
+    previous: Option<JsonlFile<S>>,
+) -> Option<JsonlFile<S>> {
     let mut entry = match previous {
         Some(previous) if now.size >= previous.offset && previous.offset > 0 => previous,
         _ => JsonlFile {
@@ -178,7 +182,10 @@ fn read_jsonl<S: LineParser>(path: &Path, now: Stamp, previous: Option<JsonlFile
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
     // A line still being written has no newline yet. Leave it for the next read.
-    let complete = bytes.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1);
+    let complete = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |end| end + 1);
     for line in bytes[..complete].split(|byte| *byte == b'\n') {
         let line = String::from_utf8_lossy(line);
         let line = line.trim();
@@ -205,7 +212,11 @@ impl Default for WholeCache {
 }
 
 impl WholeCache {
-    pub fn refresh(&mut self, paths: Vec<PathBuf>, parse: fn(&Path, &[u8]) -> Vec<UsageRecord>) -> u32 {
+    pub fn refresh(
+        &mut self,
+        paths: Vec<PathBuf>,
+        parse: fn(&Path, &[u8]) -> Vec<UsageRecord>,
+    ) -> u32 {
         let wanted: std::collections::HashSet<&PathBuf> = paths.iter().collect();
         self.files.retain(|path, _| wanted.contains(path));
 
@@ -312,23 +323,35 @@ mod tests {
 
     #[test]
     fn a_growing_file_is_read_from_the_last_complete_line() {
-        let path = std::env::temp_dir().join(format!("ai-usage-cache-{}.jsonl", crate::ai_usage::time::now_ms()));
+        let path = std::env::temp_dir().join(format!(
+            "ai-usage-cache-{}.jsonl",
+            crate::ai_usage::time::now_ms()
+        ));
         std::fs::write(&path, "a\nb\npart").unwrap();
         let mut cache = JsonlCache::<Counter>::default();
         cache.refresh(vec![path.clone()]);
         assert_eq!(cache.records().count(), 2);
 
-        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
         file.write_all(b"ial\nc\n").unwrap();
         drop(file);
         cache.refresh(vec![path.clone()]);
-        let names: Vec<String> = cache.records().map(|record| record.model.to_string()).collect();
+        let names: Vec<String> = cache
+            .records()
+            .map(|record| record.model.to_string())
+            .collect();
         assert_eq!(names, vec!["a", "b", "partial", "c"]);
         assert_eq!(cache.states().next().unwrap().lines, 4);
 
         std::fs::write(&path, "z\n").unwrap();
         cache.refresh(vec![path.clone()]);
-        let names: Vec<String> = cache.records().map(|record| record.model.to_string()).collect();
+        let names: Vec<String> = cache
+            .records()
+            .map(|record| record.model.to_string())
+            .collect();
         assert_eq!(names, vec!["z"]);
 
         cache.refresh(Vec::new());

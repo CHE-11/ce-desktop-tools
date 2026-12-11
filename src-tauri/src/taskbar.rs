@@ -4,16 +4,24 @@
 //! pointer that ce-git used. The taskbar id must be different, or pinning
 //! this app replaces ce-git's taskbar icon.
 
+/// A debug build uses its own id. The release id would show the pinned
+/// install's icon, and pinning the debug exe would replace that pin.
+pub fn app_user_model_id() -> &'static str {
+    #[cfg(debug_assertions)]
+    {
+        "com.ce.desktop-tools.dev"
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        "com.ce.desktop-tools"
+    }
+}
+
 pub fn set_process_app_id() {
     #[cfg(windows)]
     unsafe {
-        // A debug build uses its own id. The release id would show the pinned
-        // install's icon, and pinning the debug exe would replace that pin.
-        #[cfg(debug_assertions)]
-        let id = windows::core::w!("com.ce.desktop-tools.dev");
-        #[cfg(not(debug_assertions))]
-        let id = windows::core::w!("com.ce.desktop-tools");
-        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(id);
+        let id = windows::core::HSTRING::from(app_user_model_id());
+        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&id);
     }
 }
 
