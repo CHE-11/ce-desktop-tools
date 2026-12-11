@@ -1,10 +1,13 @@
-import { FolderSearch, Loader2, RefreshCcw, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
-import { childPath } from "../../../lib/message";
+import { ExternalLink, FolderSearch, Loader2, RefreshCcw, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { openUrl } from "../../../lib/app-client";
+import { childPath, messageOf } from "../../../lib/message";
 import type { UpdateCheckStatus } from "../../../lib/use-app-update";
 import { MAX_VAULT_LOCK_MINUTES, MIN_VAULT_LOCK_MINUTES, clampVaultLockMinutes } from "../../../lib/vault-lock";
 import { Button } from "../../Button";
 import { ChangePin } from "./ChangePin";
+
+const RELEASE_NOTES_URL = "https://github.com/CHE-11/ce-desktop-tools/releases";
 
 type VaultSettingsTabProps = {
   busy: boolean;
@@ -53,8 +56,18 @@ export function VaultSettingsTab({
   updateDetail,
   onSubmit,
 }: VaultSettingsTabProps) {
+  const [releaseNotesError, setReleaseNotesError] = useState<string | null>(null);
   const settingsFile = folder.trim() ? childPath(folder.trim(), "ce-desktop-tools.json") : "";
   const versionLabel = version.trim().replace(/^v/i, "");
+
+  const openReleaseNotes = async () => {
+    try {
+      await openUrl(RELEASE_NOTES_URL);
+      setReleaseNotesError(null);
+    } catch (caught) {
+      setReleaseNotesError(messageOf(caught));
+    }
+  };
 
   return (
     <form
@@ -76,9 +89,29 @@ export function VaultSettingsTab({
               <p id="vault-settings-version-label" className="text-xs font-medium text-zinc-400">
                 App version
               </p>
-              <p id="vault-settings-version" className="mt-1 font-mono text-sm leading-5 text-zinc-200 tabular-nums">
-                {versionLabel ? `v${versionLabel}` : "Unavailable"}
-              </p>
+              <div id="vault-settings-version-row" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <p id="vault-settings-version" className="font-mono text-sm leading-5 text-zinc-200 tabular-nums">
+                  {versionLabel ? `v${versionLabel}` : "Unavailable"}
+                </p>
+                <Button
+                  id="vault-settings-release-notes"
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="shrink-0"
+                  disabled={busy}
+                  title="Open release notes on GitHub"
+                  onClick={() => void openReleaseNotes()}
+                >
+                  <span id="vault-settings-release-notes-label">Release notes</span>
+                  <ExternalLink id="vault-settings-release-notes-icon" className="size-3" aria-hidden="true" />
+                </Button>
+              </div>
+              {releaseNotesError ? (
+                <p id="vault-settings-release-notes-error" className="mt-1 text-xs leading-5 text-amber-300">
+                  {releaseNotesError}
+                </p>
+              ) : null}
               {updateCheckedAt && updateStatus ? (
                 <UpdateCheckStatusLine checkedAt={updateCheckedAt} status={updateStatus} detail={updateDetail} />
               ) : null}
