@@ -527,7 +527,7 @@ mod imp {
         KEY_WOW64_64KEY, RegType,
     };
 
-    const ADMIN_NEEDED: &str = "Windows needs administrator rights to change System environment variables. Restart the app as administrator and try again.";
+    const ADMIN_NEEDED: &str = "Restart the app as administrator to change environment variables.";
 
     struct RawRegVar {
         name: String,
@@ -879,7 +879,16 @@ mod imp {
         })
     }
 
+    fn require_admin() -> Result<(), String> {
+        if crate::storage::is_admin() {
+            Ok(())
+        } else {
+            Err(ADMIN_NEEDED.into())
+        }
+    }
+
     pub fn save_var(write: EnvVarWrite) -> Result<EnvSnapshot, String> {
+        require_admin()?;
         let name = write.name.trim();
         if name.is_empty() {
             return Err("Variable name cannot be empty.".into());
@@ -901,6 +910,7 @@ mod imp {
     }
 
     pub fn delete_var(scope: EnvScope, name: String) -> Result<EnvSnapshot, String> {
+        require_admin()?;
         let trimmed = name.trim();
         if trimmed.is_empty() {
             return Err("Variable name cannot be empty.".into());
@@ -1084,6 +1094,7 @@ mod imp {
         include_system: bool,
         include_user: bool,
     ) -> Result<EnvSnapshot, String> {
+        require_admin()?;
         let backup = read_backup_file(&path)?;
         if include_system && !backup.system.is_empty() {
             let key = open_write_key(EnvScope::System)?;
