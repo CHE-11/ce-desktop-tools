@@ -9,6 +9,14 @@ const settingsStore = new LazyStore("settings.json");
 
 export type UpdateDialogMode = "update" | "downloading" | "notes" | "current" | "error";
 
+export type UpdateCheckStatus = "current" | "available" | "error";
+
+type StoredUpdateCheck = {
+  checkedAt: string;
+  status: UpdateCheckStatus;
+  detail: string;
+};
+
 function releaseVersion(value: string) {
   return value.trim().replace(/^v/i, "");
 }
@@ -23,6 +31,30 @@ async function writeSeenRelease(version: string) {
   await settingsStore.save();
 }
 
+function isUpdateCheckStatus(value: unknown): value is UpdateCheckStatus {
+  return value === "current" || value === "available" || value === "error";
+}
+
+async function readUpdateCheck() {
+  const value = await settingsStore.get<StoredUpdateCheck>("updateCheck");
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  if (typeof value.checkedAt !== "string" || !value.checkedAt.trim() || !isUpdateCheckStatus(value.status)) {
+    return null;
+  }
+  return {
+    checkedAt: value.checkedAt,
+    status: value.status,
+    detail: typeof value.detail === "string" ? value.detail : "",
+  };
+}
+
+async function writeUpdateCheck(check: StoredUpdateCheck) {
+  await settingsStore.set("updateCheck", check);
+  await settingsStore.save();
+}
+
 export function useAppUpdate() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<UpdateDialogMode>("update");
@@ -32,7 +64,11 @@ export function useAppUpdate() {
   const [error, setError] = useState<string | null>(null);
   const [availableVersion, setAvailableVersion] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [checkStatus, setCheckStatus] = useState<UpdateCheckStatus | null>(null);
+  const [checkDetail, setCheckDetail] = useState("");
   const updateRef = useRef<Update | null>(null);
+  const recordedCheckRef = useRef(false);
   const notesVersionRef = useRef<string | null>(null);
   const checkingRef = useRef(false);
   const installingRef = useRef(false);
@@ -81,14 +117,29 @@ export function useAppUpdate() {
     setOpen(true);
   }, [closeUpdate]);
 
+  const recordCheck = useCallback(async (status: UpdateCheckStatus, detail: string) => {
+    const nextCheckedAt = new Date().toISOString();
+    recordedCheckRef.current = true;
+    setCheckedAt(nextCheckedAt);
+    setCheckStatus(status);
+    setCheckDetail(detail);
+    try {
+      await writeUpdateCheck({ checkedAt: nextCheckedAt, status, detail });
+    } catch {
+      // The status still shows for this session when the local store cannot be saved.
+    }
+  }, []);
+
   const checkForUpdate = useCallback(async (manual: boolean) => {
     if (import.meta.env.DEV) {
       if (manual) {
         closeUpdate();
         notesVersionRef.current = null;
-        setError("Updates run from an installed build.");
+        const message = "Updates run from an installed build.";
+        setError(message);
         setMode("error");
         setOpen(true);
+        await recordCheck("error", message);
       }
       return;
     }
@@ -103,11 +154,13 @@ export function useAppUpdate() {
         if ((await readSeenRelease()) === null) {
           await writeSeenRelease(releaseVersion(next.currentVersion));
         }
+        await recordCheck("available", releaseVersion(next.version));
         showRelease(next);
         return;
       }
       setAvailableVersion(null);
       const current = releaseVersion(await appVersion());
+      await recordCheck("current", current);
       if (manual) {
         closeUpdate();
         notesVersionRef.current = null;
@@ -119,10 +172,12 @@ export function useAppUpdate() {
       }
       await showWhatsNew(current);
     } catch (caught) {
+      const message = messageOf(caught);
+      await recordCheck("error", message);
       if (manual) {
         closeUpdate();
         notesVersionRef.current = null;
-        setError(messageOf(caught));
+        setError(message);
         setMode("error");
         setOpen(true);
       }
@@ -130,7 +185,24 @@ export function useAppUpdate() {
       checkingRef.current = false;
       setChecking(false);
     }
-  }, [closeUpdate, showRelease, showWhatsNew]);
+  }, [closeUpdate, recordCheck, showRelease, showWhatsNew]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void readUpdateCheck()
+      .then((stored) => {
+        if (cancelled || !stored || recordedCheckRef.current) {
+          return;
+        }
+        setCheckedAt(stored.checkedAt);
+        setCheckStatus(stored.status);
+        setCheckDetail(stored.detail);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     void checkForUpdate(false);
@@ -201,6 +273,9 @@ export function useAppUpdate() {
     error,
     availableVersion,
     checking,
+    checkedAt,
+    checkStatus,
+    checkDetail,
     installing: mode === "downloading",
     checkForUpdate: () => checkForUpdate(true),
     install,

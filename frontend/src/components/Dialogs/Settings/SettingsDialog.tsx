@@ -27,6 +27,7 @@ import { Dialog } from "../Dialog";
 import { AppearanceSettingsTab } from "./AppearanceSettingsTab";
 import { clampVaultLockMinutes } from "../../../lib/vault-lock";
 import { ModulesSettingsTab } from "./ModulesSettingsTab";
+import type { UpdateCheckStatus } from "../../../lib/use-app-update";
 import { VaultSettingsTab } from "./VaultSettingsTab";
 
 type SettingsDialogProps = {
@@ -35,6 +36,9 @@ type SettingsDialogProps = {
   onSaved: (settings: AppSettings) => void;
   onCheckForUpdates: () => void;
   checkingUpdates: boolean;
+  updateCheckedAt: string | null;
+  updateStatus: UpdateCheckStatus | null;
+  updateDetail: string;
 };
 
 type SettingsTab = "vault" | "appearance" | "modules";
@@ -77,7 +81,16 @@ function sameSettings(left: SettingsSnapshot, right: SettingsSnapshot) {
   );
 }
 
-export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, checkingUpdates }: SettingsDialogProps) {
+export function SettingsDialog({
+  open,
+  onClose,
+  onSaved,
+  onCheckForUpdates,
+  checkingUpdates,
+  updateCheckedAt,
+  updateStatus,
+  updateDetail,
+}: SettingsDialogProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<SettingsTab>("vault");
@@ -413,6 +426,7 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
             <VaultSettingsTab
               busy={busy}
               exePath={exePath}
+              version={version}
               folder={folder}
               runAtStartup={runAtStartup}
               vaultLockMinutes={vaultLockMinutes}
@@ -430,6 +444,9 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
               onRevealExe={() => void revealPath(exePath).catch((caught) => setError(messageOf(caught)))}
               onCheckForUpdates={onCheckForUpdates}
               checkingUpdates={checkingUpdates}
+              updateCheckedAt={updateCheckedAt}
+              updateStatus={updateStatus}
+              updateDetail={updateDetail}
               onSubmit={() => void save()}
             />
           ) : null}
@@ -474,12 +491,6 @@ export function SettingsDialog({ open, onClose, onSaved, onCheckForUpdates, chec
           {error ? (
             <p id="settings-error" className="mt-3 text-sm text-red-400">
               {error}
-            </p>
-          ) : null}
-
-          {version ? (
-            <p id="settings-version" className="mt-3 text-xs text-zinc-500">
-              Version {version}
             </p>
           ) : null}
         </>

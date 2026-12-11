@@ -1,6 +1,7 @@
 import { FolderSearch, Loader2, RefreshCcw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { childPath } from "../../../lib/message";
+import type { UpdateCheckStatus } from "../../../lib/use-app-update";
 import { MAX_VAULT_LOCK_MINUTES, MIN_VAULT_LOCK_MINUTES, clampVaultLockMinutes } from "../../../lib/vault-lock";
 import { Button } from "../../Button";
 import { ChangePin } from "./ChangePin";
@@ -8,6 +9,7 @@ import { ChangePin } from "./ChangePin";
 type VaultSettingsTabProps = {
   busy: boolean;
   exePath: string;
+  version: string;
   folder: string;
   runAtStartup: boolean;
   vaultLockMinutes: number;
@@ -22,12 +24,16 @@ type VaultSettingsTabProps = {
   onRevealExe: () => void;
   onCheckForUpdates: () => void;
   checkingUpdates: boolean;
+  updateCheckedAt: string | null;
+  updateStatus: UpdateCheckStatus | null;
+  updateDetail: string;
   onSubmit: () => void;
 };
 
 export function VaultSettingsTab({
   busy,
   exePath,
+  version,
   folder,
   runAtStartup,
   vaultLockMinutes,
@@ -42,9 +48,13 @@ export function VaultSettingsTab({
   onRevealExe,
   onCheckForUpdates,
   checkingUpdates,
+  updateCheckedAt,
+  updateStatus,
+  updateDetail,
   onSubmit,
 }: VaultSettingsTabProps) {
   const settingsFile = folder.trim() ? childPath(folder.trim(), "ce-desktop-tools.json") : "";
+  const versionLabel = version.trim().replace(/^v/i, "");
 
   return (
     <form
@@ -59,62 +69,88 @@ export function VaultSettingsTab({
         The settings folder holds ce-desktop-tools.json and the encrypted expansion vault. Leave it blank to keep appearance on this computer only.
       </p>
 
-      <section id="vault-settings-application" className="flex min-w-0 items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
-        <span id="vault-settings-exe-label" className="shrink-0 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-          Application
-        </span>
-        <p id="vault-settings-exe" className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-200 select-all" title={exePath}>
-          {exePath || "Looking up this application…"}
-        </p>
-        <Button
-          id="vault-settings-exe-reveal"
-          type="button"
-          size="sm"
-          variant="outline"
-          className="shrink-0"
-          title="Show in File Explorer"
-          disabled={busy || exePath.length === 0}
-          onClick={onRevealExe}
-        >
-          <FolderSearch id="vault-settings-exe-reveal-icon" className="size-3.5" aria-hidden="true" />
-        </Button>
-        <Button
-          id="vault-settings-check-updates"
-          type="button"
-          size="sm"
-          variant="outline"
-          className={checkingUpdates ? "shrink-0 disabled:opacity-100" : "shrink-0"}
-          disabled={busy || checkingUpdates}
-          aria-busy={checkingUpdates}
-          onClick={onCheckForUpdates}
-        >
-          {checkingUpdates ? (
-            <Loader2 id="vault-settings-check-updates-spinner" className="size-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <RefreshCcw id="vault-settings-check-updates-icon" className="size-3.5" aria-hidden="true" />
-          )}
-          <span id="vault-settings-check-updates-label">{checkingUpdates ? "Checking…" : "Check for updates"}</span>
-        </Button>
-      </section>
+      <SettingsSection id="vault-settings-application" title="Application">
+        <div id="vault-settings-application-fields" className="mt-3 flex flex-col gap-4">
+          <div id="vault-settings-version-block" className="flex items-center justify-between gap-4">
+            <div id="vault-settings-version-copy" className="min-w-0 flex-1">
+              <p id="vault-settings-version-label" className="text-xs font-medium text-zinc-400">
+                App version
+              </p>
+              <p id="vault-settings-version" className="mt-1 font-mono text-sm leading-5 text-zinc-200 tabular-nums">
+                {versionLabel ? `v${versionLabel}` : "Unavailable"}
+              </p>
+              {updateCheckedAt && updateStatus ? (
+                <UpdateCheckStatusLine checkedAt={updateCheckedAt} status={updateStatus} detail={updateDetail} />
+              ) : null}
+            </div>
+            <Button
+              id="vault-settings-check-updates"
+              type="button"
+              size="sm"
+              variant="outline"
+              className={checkingUpdates ? "shrink-0 disabled:opacity-100" : "shrink-0"}
+              disabled={busy || checkingUpdates}
+              aria-busy={checkingUpdates}
+              onClick={onCheckForUpdates}
+            >
+              {checkingUpdates ? (
+                <Loader2 id="vault-settings-check-updates-spinner" className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCcw id="vault-settings-check-updates-icon" className="size-3.5" aria-hidden="true" />
+              )}
+              <span id="vault-settings-check-updates-label">{checkingUpdates ? "Checking…" : "Check for updates"}</span>
+            </Button>
+          </div>
 
-      <label id="vault-settings-startup" className="flex items-start gap-2 text-sm text-zinc-200">
-        <input
-          id="vault-settings-startup-input"
-          type="checkbox"
-          checked={runAtStartup}
-          disabled={busy}
-          onChange={(event) => onRunAtStartupChange(event.target.checked)}
-          className="mt-0.5 size-4 accent-sky-500 disabled:opacity-50"
-        />
-        <span id="vault-settings-startup-copy">
-          <span id="vault-settings-startup-text" className="block">
-            Run when Windows starts
+          <div id="vault-settings-exe-block">
+            <p id="vault-settings-exe-label" className="mb-1.5 text-xs font-medium text-zinc-400">
+              Install location
+            </p>
+            <div id="vault-settings-exe-row" className="flex min-w-0 items-center gap-2">
+              <p
+                id="vault-settings-exe"
+                className="min-w-0 flex-1 truncate rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs leading-5 text-zinc-200 select-all"
+                title={exePath}
+              >
+                {exePath || "Looking up this application…"}
+              </p>
+              <Button
+                id="vault-settings-exe-reveal"
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                title="Show in File Explorer"
+                disabled={busy || exePath.length === 0}
+                onClick={onRevealExe}
+              >
+                <FolderSearch id="vault-settings-exe-reveal-icon" className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection id="vault-settings-startup" title="Startup">
+        <label id="vault-settings-startup-option" className="mt-3 flex items-start gap-2 text-sm text-zinc-200">
+          <input
+            id="vault-settings-startup-input"
+            type="checkbox"
+            checked={runAtStartup}
+            disabled={busy}
+            onChange={(event) => onRunAtStartupChange(event.target.checked)}
+            className="mt-0.5 size-4 accent-sky-500 disabled:opacity-50"
+          />
+          <span id="vault-settings-startup-copy">
+            <span id="vault-settings-startup-text" className="block">
+              Run when Windows starts
+            </span>
+            <span id="vault-settings-startup-hint" className="mt-0.5 block text-xs leading-5 text-zinc-500">
+              Starts in the tray when you sign in, so text expansion is available without opening the window.
+            </span>
           </span>
-          <span id="vault-settings-startup-hint" className="mt-0.5 block text-xs leading-5 text-zinc-500">
-            Starts in the tray when you sign in, so text expansion is available without opening the window.
-          </span>
-        </span>
-      </label>
+        </label>
+      </SettingsSection>
 
       <SettingsSection
         id="vault-settings-location"
@@ -201,6 +237,61 @@ export function VaultSettingsTab({
       ) : null}
     </form>
   );
+}
+
+function UpdateCheckStatusLine({ checkedAt, status, detail }: { checkedAt: string; status: UpdateCheckStatus; detail: string }) {
+  const when = formatCheckedAt(checkedAt);
+  const label = updateStatusLabel(status, detail);
+
+  return (
+    <p id="vault-settings-update-status" className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-5" title={status === "error" ? detail : undefined}>
+      <span id="vault-settings-update-checked" className="shrink-0 text-zinc-500">
+        {when ? `Last checked ${when}` : "Last checked"}
+      </span>
+      <span id="vault-settings-update-status-sep" className="shrink-0 text-zinc-600" aria-hidden="true">
+        ·
+      </span>
+      <span id="vault-settings-update-status-label" className={`min-w-0 truncate ${updateStatusTone(status)}`}>
+        {label}
+      </span>
+    </p>
+  );
+}
+
+function formatCheckedAt(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const now = new Date();
+  const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
+  if (sameDay) {
+    return time;
+  }
+  const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
+  return `${day}, ${time}`;
+}
+
+function updateStatusTone(status: UpdateCheckStatus) {
+  if (status === "current") {
+    return "text-emerald-400";
+  }
+  if (status === "available") {
+    return "text-sky-300";
+  }
+  return "text-amber-300";
+}
+
+function updateStatusLabel(status: UpdateCheckStatus, detail: string) {
+  if (status === "current") {
+    return "Up to date";
+  }
+  if (status === "available") {
+    const version = detail.trim().replace(/^v/i, "");
+    return version ? `Update available (v${version})` : "Update available";
+  }
+  return detail.trim() || "Couldn't check";
 }
 
 function SettingsSection({ id, title, hint, children }: { id: string; title: string; hint?: string; children: ReactNode }) {

@@ -437,6 +437,9 @@ export function HomePage() {
         }}
         onCheckForUpdates={() => void updates.checkForUpdate()}
         checkingUpdates={updates.checking}
+        updateCheckedAt={updates.checkedAt}
+        updateStatus={updates.checkStatus}
+        updateDetail={updates.checkDetail}
       />
       <UpdateDialog
         open={updates.open}

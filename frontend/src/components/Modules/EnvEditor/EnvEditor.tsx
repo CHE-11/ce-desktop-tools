@@ -513,7 +513,7 @@ export function EnvEditor() {
     setReview(null);
     setSaving(true);
     try {
-      let next = snapshot;
+      let next: EnvSnapshot | null = null;
       for (const deletion of deletions) {
         next = await envEditorDelete(deletion.scope, deletion.name);
       }
@@ -525,6 +525,9 @@ export function EnvEditor() {
           kind: draft.kind,
           value: storedValue(draft),
         });
+      }
+      if (!next) {
+        return;
       }
       applySnapshot(next);
       report("Saved environment variables and broadcast WM_SETTINGCHANGE.");
