@@ -30,6 +30,10 @@ use super::output_size;
 
 const FPS: u32 = 30;
 const FRAME_HNS: i64 = 10_000_000 / FPS as i64;
+/// Slideshow exports hold each picture. Four frames a second is enough, and the media type uses
+/// the same rate so a player shows each sample for as long as it was given.
+pub const SLIDE_FPS: u32 = 4;
+pub const SLIDE_HNS: i64 = 10_000_000 / SLIDE_FPS as i64;
 const AAC_PAYLOAD: windows::core::GUID =
     windows::core::GUID::from_u128(0xbfbabe79_7434_4d1c_94f0_72a3b9e17188);
 
@@ -47,10 +51,20 @@ impl Writer {
     pub fn open(path: &Path, width: u32, height: u32) -> Result<Self, String> {
         mf_startup()?;
         let (width, height) = output_size(width, height, width.max(height));
-        if let Ok(writer) = open_configured(path, width, height, true) {
+        if let Ok(writer) = open_configured(path, width, height, true, true, FPS) {
             return Ok(writer);
         }
-        open_configured(path, width, height, false)
+        open_configured(path, width, height, false, true, FPS)
+    }
+
+    /// Video only, at the slideshow rate. A steps export has no microphone track.
+    pub fn open_silent(path: &Path, width: u32, height: u32) -> Result<Self, String> {
+        mf_startup()?;
+        let (width, height) = output_size(width, height, width.max(height));
+        if let Ok(writer) = open_configured(path, width, height, true, false, SLIDE_FPS) {
+            return Ok(writer);
+        }
+        open_configured(path, width, height, false, false, SLIDE_FPS)
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -256,11 +270,16 @@ fn unpack_bgra(data: &[u8], width: u32, height: u32, stride: i32) -> Vec<u8> {
     packed
 }
 
-fn add_video(writer: &IMFSinkWriter, width: u32, height: u32) -> Result<u32, String> {
+fn add_video(
+    writer: &IMFSinkWriter,
+    width: u32,
+    height: u32,
+    fps: u32,
+) -> Result<u32, String> {
     unsafe {
-        let output = video_type(width, height, true)?;
+        let output = video_type(width, height, true, fps)?;
         let index = writer.AddStream(&output).map_err(text)?;
-        let input = video_type(width, height, false)?;
+        let input = video_type(width, height, false, fps)?;
         writer
             .SetInputMediaType(index, &input, None)
             .map_err(text)?;
@@ -272,6 +291,7 @@ fn video_type(
     width: u32,
     height: u32,
     encoded: bool,
+    fps: u32,
 ) -> Result<windows::Win32::Media::MediaFoundation::IMFMediaType, String> {
     unsafe {
         let kind = MFCreateMediaType().map_err(text)?;
@@ -288,7 +308,7 @@ fn video_type(
         .map_err(text)?;
         kind.SetUINT64(&MF_MT_FRAME_SIZE, pack(width, height))
             .map_err(text)?;
-        kind.SetUINT64(&MF_MT_FRAME_RATE, pack(FPS, 1))
+        kind.SetUINT64(&MF_MT_FRAME_RATE, pack(fps.max(1), 1))
             .map_err(text)?;
         kind.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))
             .map_err(text)?;
@@ -403,7 +423,14 @@ fn ms_to_hns(ms: u64) -> i64 {
     (ms as i64).saturating_mul(10_000)
 }
 
-fn open_configured(path: &Path, width: u32, height: u32, hardware: bool) -> Result<Writer, String> {
+fn open_configured(
+    path: &Path,
+    width: u32,
+    height: u32,
+    hardware: bool,
+    with_audio: bool,
+    fps: u32,
+) -> Result<Writer, String> {
     unsafe {
         let mut attrs = None;
         windows::Win32::Media::MediaFoundation::MFCreateAttributes(&mut attrs, 8).map_err(text)?;
@@ -429,8 +456,12 @@ fn open_configured(path: &Path, width: u32, height: u32, hardware: bool) -> Resu
         }
         let wide = HSTRING::from(path.to_string_lossy().as_ref());
         let writer = MFCreateSinkWriterFromURL(&wide, None, attrs.as_ref()).map_err(text)?;
-        let video = add_video(&writer, width, height)?;
-        let audio = add_audio(&writer).ok();
+        let video = add_video(&writer, width, height, fps)?;
+        let audio = if with_audio {
+            add_audio(&writer).ok()
+        } else {
+            None
+        };
         writer.BeginWriting().map_err(text)?;
         Ok(Writer {
             writer,

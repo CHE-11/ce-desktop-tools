@@ -8,7 +8,7 @@ mod audio;
 mod capture;
 pub mod commands;
 mod draw;
-mod encode;
+pub(crate) mod encode;
 mod library;
 mod overlay;
 mod region;

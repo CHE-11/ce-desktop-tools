@@ -8,6 +8,8 @@ pub mod commands;
 mod describe;
 mod export;
 mod hook;
+mod pdf;
+mod video;
 mod library;
 mod overlay;
 mod shot;
@@ -224,6 +226,8 @@ pub struct StartRequest {
     /// `monitor` or `window`. Empty uses the saved setting.
     pub scope: String,
     pub title: String,
+    /// An `HMONITOR` or `HWND` from the screen and window list. Empty follows the pointer.
+    pub target: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -326,6 +330,7 @@ pub fn start(app: &AppHandle, request: StartRequest) -> Result<StepsStatus, Stri
     if SCOPES.contains(&request.scope.as_str()) {
         file.scope = request.scope.clone();
     }
+    let aim = worker::aim_from(&file.scope, request.target.trim())?;
     let id = library::new_id();
     let dir = library::prepare(&id)?;
     let session = library::Session::begin(&id, request.title.trim(), &file, app);
@@ -356,7 +361,14 @@ pub fn start(app: &AppHandle, request: StartRequest) -> Result<StepsStatus, Stri
         let _ = std::fs::remove_dir_all(&dir);
         return Err(error);
     }
-    let context = worker::Context::new(app.clone(), control.clone(), file, dir.clone(), session);
+    let context = worker::Context::new(
+        app.clone(),
+        control.clone(),
+        file,
+        dir.clone(),
+        session,
+        aim,
+    );
     let handle = thread::Builder::new()
         .name("steps-worker".into())
         .spawn(move || worker::run(context, receiver));
@@ -550,8 +562,8 @@ pub fn library_image(id: &str, file: &str) -> Result<String, String> {
     library::image_data_url(id, file)
 }
 
-pub fn library_export(request: ExportRequest) -> Result<String, String> {
-    export::export(request)
+pub fn library_export(app: &AppHandle, request: ExportRequest) -> Result<String, String> {
+    export::export(app, request)
 }
 
 pub fn library_copy_text(id: &str) -> Result<(), String> {
@@ -637,6 +649,15 @@ mod tests {
         assert_eq!(file.hotkey, DEFAULT_HOTKEY);
         assert!(file.mask_all_text);
         assert_eq!(file.excluded_apps, vec!["a.exe".to_string()]);
+    }
+
+    #[test]
+    fn an_empty_target_follows_the_pointer() {
+        let aim = super::worker::aim_from("monitor", "").unwrap();
+        assert_eq!(aim.monitor, 0);
+        assert_eq!(aim.window, 0);
+        let aim = super::worker::aim_from("window", "").unwrap();
+        assert_eq!(aim.window, 0);
     }
 
     #[test]

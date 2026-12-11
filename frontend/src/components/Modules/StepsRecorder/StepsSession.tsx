@@ -38,10 +38,26 @@ const LAYOUT_KEY = "ce-desktop-tools.steps-layout";
 
 const FORMATS: { id: StepsExportFormat; label: string; description: string }[] = [
   { id: "html", label: "Web page", description: "One .html file with the screenshots inside. Opens in any browser and prints well." },
-  { id: "zip", label: "ZIP", description: "A web page, Markdown, text, and every screenshot as a file." },
   { id: "markdown", label: "Markdown", description: "A .md file with a folder of screenshots next to it." },
   { id: "text", label: "Text", description: "Only the written steps, for a ticket or an email." },
+  { id: "pdfView", label: "PDF view", description: "One long page of the web page, with the screenshots and steps." },
+  { id: "pdfPrint", label: "PDF print", description: "The web page on US Letter sheets, ready to print." },
+  { id: "video", label: "Video", description: "An MP4 of the whole recording, with the highlights and annotations drawn on." },
 ];
+
+const ZIP_FORMAT: { id: StepsExportFormat; label: string; description: string } = {
+  id: "zip",
+  label: "ZIP",
+  description: "A web page, Markdown, text, and every screenshot as a file.",
+};
+
+const EXPORT_OPTIONS: { id: "highlight" | "notes" | "systemInfo"; switchId: string; label: string }[] = [
+  { id: "highlight", switchId: "highlight", label: "Highlight clicks" },
+  { id: "notes", switchId: "notes", label: "Include notes" },
+  { id: "systemInfo", switchId: "system", label: "Windows version and screens" },
+];
+
+const FORMAT_CARD = "flex w-full shrink-0 flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left sm:w-[calc(50%-0.25rem)] xl:w-[calc(25%-0.375rem)]";
 
 type StepsSessionProps = {
   sessionId: string;
@@ -299,8 +315,8 @@ export function StepsSession({ sessionId, liveTick, live, onChanged, onDeleted }
       </div>
       {exportOpen ? (
         <div id="steps-export" className="flex flex-col gap-3 border-b border-zinc-800 bg-zinc-900/60 px-4 py-3">
-          <div id="steps-export-formats" role="radiogroup" aria-label="Export format" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {FORMATS.map((item) => (
+          <div id="steps-export-formats" role="radiogroup" aria-label="Export format" className="flex flex-wrap gap-2">
+            {[...FORMATS, ZIP_FORMAT].map((item) => (
               <button
                 id={`steps-export-format-${item.id}`}
                 key={item.id}
@@ -308,7 +324,8 @@ export function StepsSession({ sessionId, liveTick, live, onChanged, onDeleted }
                 role="radio"
                 aria-checked={format === item.id}
                 className={cn(
-                  "flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left",
+                  FORMAT_CARD,
+                  item.id === "zip" && "ml-auto",
                   format === item.id ? "border-sky-500 bg-sky-500/10" : "border-zinc-800 hover:border-zinc-600",
                 )}
                 onClick={() => setFormat(item.id)}
@@ -322,25 +339,23 @@ export function StepsSession({ sessionId, liveTick, live, onChanged, onDeleted }
               </button>
             ))}
           </div>
-          <div id="steps-export-options" className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <label id="steps-export-highlight" className="flex items-center gap-2 text-sm text-zinc-300">
-              <Switch id="steps-export-highlight-switch" label="Highlight clicks" checked={exportOptions.highlight} onChange={(highlight) => setExportOptions({ ...exportOptions, highlight })} />
-              Highlight clicks
-            </label>
-            <label id="steps-export-notes" className="flex items-center gap-2 text-sm text-zinc-300">
-              <Switch id="steps-export-notes-switch" label="Include notes" checked={exportOptions.notes} onChange={(notes) => setExportOptions({ ...exportOptions, notes })} />
-              Include notes
-            </label>
-            <label id="steps-export-system" className="flex items-center gap-2 text-sm text-zinc-300">
-              <Switch
-                id="steps-export-system-switch"
-                label="Include system details"
-                checked={exportOptions.systemInfo}
-                onChange={(systemInfo) => setExportOptions({ ...exportOptions, systemInfo })}
-              />
-              Windows version and screens
-            </label>
-            <div id="steps-export-actions" className="ml-auto flex gap-2">
+          <div id="steps-export-options" className="flex flex-wrap items-end justify-between gap-4">
+            <div id="steps-export-switches" className="flex flex-wrap gap-x-8 gap-y-3">
+              {EXPORT_OPTIONS.map((option) => (
+                <div id={`steps-export-${option.switchId}`} key={option.id} className="flex flex-col items-center gap-1.5">
+                  <Switch
+                    id={`steps-export-${option.switchId}-switch`}
+                    label={option.label}
+                    checked={exportOptions[option.id]}
+                    onChange={(checked) => setExportOptions({ ...exportOptions, [option.id]: checked })}
+                  />
+                  <span id={`steps-export-${option.switchId}-label`} className="max-w-36 text-center text-xs text-zinc-300">
+                    {option.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div id="steps-export-actions" className="flex gap-2">
               <Button id="steps-export-cancel" variant="ghost" size="sm" onClick={() => setExportOpen(false)}>
                 Cancel
               </Button>

@@ -1914,6 +1914,7 @@ pub fn run() {
             steps::commands::steps_insert_comment,
             steps::commands::steps_delete,
             steps::commands::steps_image,
+            steps::commands::steps_targets,
             steps::commands::steps_export,
             steps::commands::steps_copy_text,
             present::commands::present_settings,

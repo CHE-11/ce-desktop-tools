@@ -11,8 +11,8 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAtt
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DT_CALCRECT, DT_CENTER,
     DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteObject, DrawTextW,
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
 use windows::core::w;
@@ -51,6 +51,38 @@ pub fn monitor_rect(x: i32, y: i32) -> Rect {
             virtual_screen()
         }
     }
+}
+
+/// The monitor chosen in the start bar, taskbar included. `monitor` is an `HMONITOR`.
+pub fn monitor_bounds(monitor: isize) -> Option<Rect> {
+    if monitor == 0 {
+        return None;
+    }
+    unsafe {
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(
+            HMONITOR(monitor as *mut core::ffi::c_void),
+            &mut info,
+        )
+        .as_bool()
+        {
+            return None;
+        }
+        let rect = crate::screen_capture::rect_of(info.rcMonitor);
+        (rect.width > 0 && rect.height > 0).then_some(rect)
+    }
+}
+
+pub fn monitor_contains(monitor: isize, x: i32, y: i32) -> bool {
+    monitor_bounds(monitor).is_some_and(|rect| {
+        x >= rect.left
+            && y >= rect.top
+            && x < rect.left + rect.width
+            && y < rect.top + rect.height
+    })
 }
 
 /// The visible frame of a window, without the invisible resize border.
@@ -409,6 +441,36 @@ impl Canvas {
             top: top + padding,
             right: left + box_w - padding + 2,
             bottom: top + box_h - padding + 2,
+        };
+        self.text(
+            text,
+            rect,
+            size,
+            600,
+            [250, 250, 250],
+            DT_LEFT | DT_WORDBREAK,
+        );
+    }
+
+    /// A caption band along the bottom edge, for a video frame.
+    pub fn banner(&mut self, text: &str, size: f32, accent: [u8; 3]) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let padding = (size * 0.55).round() as i32;
+        let max_width = (self.width - padding * 2).max(40);
+        let measured = self.measure(text, size, max_width);
+        let height = (measured.1 + padding * 2).clamp(padding * 2, self.height);
+        let top = self.height - height;
+        self.fill_rect(0, top, self.width, self.height, [17, 17, 20], 0.9);
+        let stripe = (size * 0.28).round().max(4.0) as i32;
+        self.fill_rect(0, top, stripe, self.height, accent, 1.0);
+        let rect = RECT {
+            left: padding,
+            top: top + padding / 2,
+            right: self.width - padding,
+            bottom: self.height - padding / 4,
         };
         self.text(
             text,

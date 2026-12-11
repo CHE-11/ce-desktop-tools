@@ -66,6 +66,19 @@ impl Window {
                 | "NotifyIconOverflowWindow"
         ) || (self.exe.eq_ignore_ascii_case("explorer.exe") && self.title.is_empty())
     }
+
+    /// A menu or popup owned by `target` belongs to that window too.
+    pub fn belongs_to(&self, target: isize) -> bool {
+        if target == 0 {
+            return false;
+        }
+        if self.hwnd == target {
+            return true;
+        }
+        let hwnd = HWND(self.hwnd as *mut core::ffi::c_void);
+        let owner = unsafe { GetAncestor(hwnd, GA_ROOTOWNER) };
+        !owner.0.is_null() && owner.0 as isize == target
+    }
 }
 
 thread_local! {

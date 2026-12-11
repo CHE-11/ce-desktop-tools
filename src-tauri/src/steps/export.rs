@@ -8,18 +8,21 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use serde::Deserialize;
+use tauri::AppHandle;
 
 use super::describe::{self, Summary};
 use super::library::{self, Session, Step};
 use super::shot::{self, Canvas};
 
-const FORMATS: &[&str] = &["html", "markdown", "zip", "text"];
+const FORMATS: &[&str] = &[
+    "html", "markdown", "text", "pdfView", "pdfPrint", "video", "zip",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ExportRequest {
     pub id: String,
-    /// `html`, `markdown`, `zip`, or `text`.
+    /// `html`, `markdown`, `text`, `pdfView`, `pdfPrint`, `video`, or `zip`.
     pub format: String,
     /// A full file path. Markdown writes its images to a folder beside it.
     pub path: String,
@@ -48,9 +51,9 @@ struct Image {
     bytes: Vec<u8>,
 }
 
-pub fn export(request: ExportRequest) -> Result<String, String> {
+pub fn export(app: &AppHandle, request: ExportRequest) -> Result<String, String> {
     if !FORMATS.contains(&request.format.as_str()) {
-        return Err("Choose HTML, Markdown, ZIP, or text.".into());
+        return Err("Choose a web page, Markdown, text, PDF, video, or ZIP.".into());
     }
     let path = PathBuf::from(request.path.trim());
     if !path.is_absolute() {
@@ -79,9 +82,40 @@ pub fn export(request: ExportRequest) -> Result<String, String> {
         }
         "html" => {
             let images = render_all(&session, &request)?;
-            let html = html(&session, &summary, &title, &images, &request, Links::Inline);
+            let html = html(
+                &session,
+                &summary,
+                &title,
+                &images,
+                &request,
+                Links::Inline,
+                false,
+            );
             fs::write(&path, html)
                 .map_err(|error| format!("Couldn't export the steps. {error}"))?;
+        }
+        "pdfView" | "pdfPrint" => {
+            let images = render_all(&session, &request)?;
+            let view = request.format == "pdfView";
+            let page = html(
+                &session,
+                &summary,
+                &title,
+                &images,
+                &request,
+                Links::Inline,
+                true,
+            );
+            let page = stamp_style(page, if view { VIEW_CSS } else { PRINT_CSS });
+            let temp = std::env::temp_dir().join(format!("ce-steps-{}.html", session.id));
+            fs::write(&temp, page)
+                .map_err(|error| format!("Couldn't export the steps. {error}"))?;
+            let printed = super::pdf::print_html(app, &temp, &path, view);
+            let _ = fs::remove_file(&temp);
+            printed?;
+        }
+        "video" => {
+            super::video::write(&path, &session, &summary, &title, &request)?;
         }
         "markdown" => {
             let images = render_all(&session, &request)?;
@@ -106,7 +140,16 @@ pub fn export(request: ExportRequest) -> Result<String, String> {
             let mut zip = Zip::default();
             zip.add(
                 "index.html",
-                html(&session, &summary, &title, &images, &request, Links::Folder).as_bytes(),
+                html(
+                    &session,
+                    &summary,
+                    &title,
+                    &images,
+                    &request,
+                    Links::Folder,
+                    false,
+                )
+                .as_bytes(),
             );
             zip.add(
                 "steps.md",
@@ -156,6 +199,34 @@ fn render(
     highlight: bool,
     format: &str,
 ) -> Option<Image> {
+    let painted = paint(dir, step, number, color, highlight)?;
+    let (extension, mime) = if format == "jpeg" {
+        ("jpg", "image/jpeg")
+    } else {
+        ("png", "image/png")
+    };
+    let bytes = shot::encode(&painted.rgb, painted.width, painted.height, format, 88).ok()?;
+    Some(Image {
+        name: format!("step-{number:03}.{extension}"),
+        mime,
+        bytes,
+    })
+}
+
+pub(crate) struct Painted {
+    pub rgb: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The step's screenshot with its redactions, highlight, and annotations drawn in.
+pub(crate) fn paint(
+    dir: &Path,
+    step: &Step,
+    number: usize,
+    color: [u8; 3],
+    highlight: bool,
+) -> Option<Painted> {
     if step.image.is_empty() || !library::safe_file(&step.image) {
         return None;
     }
@@ -242,17 +313,10 @@ fn render(
             _ => {}
         }
     }
-    let rgb = canvas.to_rgb();
-    let (extension, mime) = if format == "jpeg" {
-        ("jpg", "image/jpeg")
-    } else {
-        ("png", "image/png")
-    };
-    let bytes = shot::encode(&rgb, width, height, format, 88).ok()?;
-    Some(Image {
-        name: format!("step-{number:03}.{extension}"),
-        mime,
-        bytes,
+    Some(Painted {
+        rgb: canvas.to_rgb(),
+        width,
+        height,
     })
 }
 
@@ -315,6 +379,7 @@ fn html(
     images: &[Option<Image>],
     request: &ExportRequest,
     links: Links,
+    eager: bool,
 ) -> String {
     let mut out = String::new();
     out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
@@ -398,8 +463,9 @@ fn html(
                 ),
                 Links::Folder => format!("images/{}", image.name),
             };
+            let loading = if eager { "eager" } else { "lazy" };
             out.push_str(&format!(
-                "<img src=\"{source}\" alt=\"Step {number}: {}\" loading=\"lazy\">\n",
+                "<img src=\"{source}\" alt=\"Step {number}: {}\" loading=\"{loading}\">\n",
                 escape(&step.description)
             ));
         }
@@ -475,6 +541,29 @@ footer dd { margin: 0; }
 @media print { body { background: #fff; } main { padding: 0; } .step { border-color: #ccc; } nav a { color: inherit; } }
 </style>
 "#;
+
+/// Keeps the on-screen page when WebView prints, so PDF view is one long copy of the web page.
+const VIEW_CSS: &str = r#"<style id="steps-pdf-view">
+@media print {
+  body { background: #f4f4f5; }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
+  .step { break-inside: auto; page-break-inside: auto; }
+}
+</style>
+"#;
+
+/// Lets the letter page set the column width, and keeps a step from splitting across sheets.
+const PRINT_CSS: &str = r#"<style id="steps-pdf-print">
+@media print {
+  main { max-width: none; }
+  .step { break-inside: avoid; page-break-inside: avoid; }
+}
+</style>
+"#;
+
+fn stamp_style(html: String, extra: &str) -> String {
+    html.replacen("</head>", &format!("{extra}</head>"), 1)
+}
 
 fn markdown(
     session: &Session,

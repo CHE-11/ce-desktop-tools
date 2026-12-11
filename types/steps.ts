@@ -38,6 +38,14 @@ export type StepsStartRequest = {
   /** Empty uses the saved setting. */
   scope?: StepsScope | "";
   title?: string;
+  /** A screen or window id from the capture list. Empty follows the pointer. */
+  target?: string;
+};
+
+export type StepsCaptureTarget = {
+  id: string;
+  kind: "display" | "window";
+  label: string;
 };
 
 export type StepsStatus = {
@@ -242,7 +250,7 @@ export type StepsSessionPatch = {
   steps?: StepEdit[];
 };
 
-export type StepsExportFormat = "html" | "markdown" | "zip" | "text";
+export type StepsExportFormat = "html" | "markdown" | "text" | "pdfView" | "pdfPrint" | "video" | "zip";
 
 export type StepsExportRequest = {
   id: string;

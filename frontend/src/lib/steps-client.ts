@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   Step,
+  StepsCaptureTarget,
   StepsControlsMode,
   StepsExportFormat,
   StepsExportRequest,
@@ -25,6 +26,10 @@ export function stepsSave(settings: StepsSettings) {
 
 export function stepsStart(request: StepsStartRequest = {}) {
   return invoke<StepsStatus>("steps_start", { request });
+}
+
+export function stepsTargets() {
+  return invoke<StepsCaptureTarget[]>("steps_targets");
 }
 
 export function stepsStop() {
@@ -98,8 +103,11 @@ export function stepsCopyText(id: string) {
 const EXPORT_FILTERS: Record<StepsExportFormat, { name: string; extension: string }> = {
   html: { name: "Web page", extension: "html" },
   markdown: { name: "Markdown", extension: "md" },
-  zip: { name: "ZIP archive", extension: "zip" },
   text: { name: "Text file", extension: "txt" },
+  pdfView: { name: "PDF", extension: "pdf" },
+  pdfPrint: { name: "PDF", extension: "pdf" },
+  video: { name: "Video", extension: "mp4" },
+  zip: { name: "ZIP archive", extension: "zip" },
 };
 
 export async function chooseStepsExportPath(title: string, format: StepsExportFormat) {

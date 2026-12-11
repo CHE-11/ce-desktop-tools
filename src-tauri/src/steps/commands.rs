@@ -118,8 +118,13 @@ pub async fn steps_image(id: String, file: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn steps_export(request: ExportRequest) -> Result<String, String> {
-    blocking(move || super::library_export(request)).await
+pub fn steps_targets() -> Vec<crate::record::RecordingTarget> {
+    crate::record::list_targets()
+}
+
+#[tauri::command]
+pub async fn steps_export(app: AppHandle, request: ExportRequest) -> Result<String, String> {
+    blocking(move || super::library_export(&app, request)).await
 }
 
 #[tauri::command]

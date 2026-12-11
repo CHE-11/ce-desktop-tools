@@ -53,7 +53,11 @@ export function StepsSettings({ state, settings, update, onError }: StepsSetting
   return (
     <div id="steps-settings" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
       <SettingGroup id="steps-settings-capture" title="Screenshots">
-        <SettingRow id="steps-settings-scope" title="Each screenshot shows" description="A window screenshot is cropped to the program you clicked in.">
+        <SettingRow
+          id="steps-settings-scope"
+          title="Each screenshot shows"
+          description="The shortcut uses this and follows wherever you click. The Start button can pin one screen or one window."
+        >
           <select
             id="steps-settings-scope-select"
             aria-label="Each screenshot shows"

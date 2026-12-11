@@ -14,8 +14,9 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetDoubleClickTime, GetKeyboardLayout, ToUnicodeEx,
 };
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, GetWindowThreadProcessId, SM_CXDOUBLECLK, SM_CXDRAG,
+    GetSystemMetrics, GetWindowThreadProcessId, IsIconic, IsWindow, SM_CXDOUBLECLK, SM_CXDRAG,
 };
 
 use super::describe;
@@ -53,6 +54,45 @@ pub struct Key {
     pub scan: u32,
     pub extended: bool,
     pub mods: Mods,
+}
+
+/// The screen or window chosen before recording. Empty follows the pointer, which is what the
+/// shortcut does.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Aim {
+    /// An `HMONITOR`, or 0.
+    pub monitor: isize,
+    /// A top-level `HWND`, or 0.
+    pub window: isize,
+}
+
+pub fn aim_from(scope: &str, target: &str) -> Result<Aim, String> {
+    if target.is_empty() {
+        return Ok(Aim::default());
+    }
+    let id = target
+        .parse::<isize>()
+        .map_err(|_| "Choose a screen or a window.".to_string())?;
+    if scope == "window" {
+        let hwnd = HWND(id as *mut core::ffi::c_void);
+        if id == 0 || !unsafe { IsWindow(Some(hwnd)).as_bool() } {
+            return Err("That window is no longer open.".into());
+        }
+        if unsafe { IsIconic(hwnd).as_bool() } {
+            return Err("Restore that window, then start recording.".into());
+        }
+        return Ok(Aim {
+            monitor: 0,
+            window: id,
+        });
+    }
+    if shot::monitor_bounds(id).is_none() {
+        return Err("Choose a screen to record.".into());
+    }
+    Ok(Aim {
+        monitor: id,
+        window: 0,
+    })
 }
 
 pub enum Event {
@@ -124,6 +164,7 @@ pub struct Context {
     settings: StepsFile,
     dir: PathBuf,
     session: Session,
+    aim: Aim,
     counter: u32,
     pending: Option<PendingClick>,
     typing: Option<Typing>,
@@ -144,6 +185,7 @@ impl Context {
         settings: StepsFile,
         dir: PathBuf,
         session: Session,
+        aim: Aim,
     ) -> Self {
         Self {
             app,
@@ -151,6 +193,7 @@ impl Context {
             settings,
             dir,
             session,
+            aim,
             counter: 0,
             pending: None,
             typing: None,
@@ -257,14 +300,53 @@ impl Context {
     }
 
     fn capture(&self, x: i32, y: i32, window: Option<&Window>) -> Option<Shot> {
-        let rect = if self.session.scope == "window" {
-            window
-                .and_then(|window| shot::window_rect(window.hwnd))
-                .unwrap_or_else(|| shot::monitor_rect(x, y))
+        // A screen or window picked in the start bar stays the picture, even when the pointer
+        // is somewhere else. With nothing picked, a window recording crops to the window that
+        // was used and a screen recording uses the monitor under the pointer.
+        let rect = if self.aim.window != 0 {
+            shot::window_rect(self.aim.window)
+        } else if self.aim.monitor != 0 {
+            shot::monitor_bounds(self.aim.monitor)
+        } else if self.session.scope == "window" {
+            Some(
+                window
+                    .and_then(|window| shot::window_rect(window.hwnd))
+                    .unwrap_or_else(|| shot::monitor_rect(x, y)),
+            )
         } else {
-            shot::monitor_rect(x, y)
+            Some(shot::monitor_rect(x, y))
         };
-        shot::grab(rect)
+        rect.and_then(shot::grab)
+    }
+
+    fn off_point(&self, x: i32, y: i32) -> bool {
+        if self.aim.window != 0 {
+            return !uia::window_at(x, y).is_some_and(|window| window.belongs_to(self.aim.window));
+        }
+        if self.aim.monitor != 0 {
+            return !shot::monitor_contains(self.aim.monitor, x, y);
+        }
+        false
+    }
+
+    fn off_window(&self, window: Option<&Window>) -> bool {
+        if self.aim.window != 0 {
+            return !window.is_some_and(|window| window.belongs_to(self.aim.window));
+        }
+        if self.aim.monitor != 0 {
+            let Some(window) = window else {
+                return true;
+            };
+            let Some(rect) = shot::window_rect(window.hwnd) else {
+                return true;
+            };
+            return !shot::monitor_contains(
+                self.aim.monitor,
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+            );
+        }
+        false
     }
 
     fn on_down(&mut self, button: Button, x: i32, y: i32) {
@@ -292,6 +374,10 @@ impl Context {
         }
         if self.excluded(window.as_ref()) {
             self.discard_typing();
+            self.flush_all(None);
+            return;
+        }
+        if self.off_point(x, y) {
             self.flush_all(None);
             return;
         }
@@ -377,6 +463,10 @@ impl Context {
         if window.as_ref().is_some_and(Window::is_ours) || self.excluded(window.as_ref()) {
             return;
         }
+        if self.off_point(x, y) {
+            self.flush_scroll();
+            return;
+        }
         let same = self.scroll.as_ref().is_some_and(|scroll| {
             scroll.horizontal == horizontal
                 && scroll.window.as_ref().map(|w| w.hwnd) == window.as_ref().map(|w| w.hwnd)
@@ -446,6 +536,10 @@ impl Context {
         }
         if self.excluded(window.as_ref()) {
             self.discard_typing();
+            return;
+        }
+        if self.off_window(window.as_ref()) {
+            self.flush_typing(None);
             return;
         }
         let mods = key.mods;
@@ -724,6 +818,9 @@ impl Context {
         }
         if self.excluded(Some(&window)) {
             self.discard_typing();
+            return;
+        }
+        if self.off_window(Some(&window)) {
             return;
         }
         self.flush_all(None);

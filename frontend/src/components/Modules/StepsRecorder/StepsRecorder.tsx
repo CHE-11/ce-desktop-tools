@@ -11,11 +11,12 @@ import {
   Monitor,
   Pause,
   Play,
+  RefreshCw,
   ShieldCheck,
   Square,
   Wand2,
 } from "lucide-react";
-import type { StepsScope, StepsSessionEntry, StepsSettings as Settings, StepsState, StepsStatus } from "../../../../../types/steps";
+import type { StepsCaptureTarget, StepsScope, StepsSessionEntry, StepsSettings as Settings, StepsState, StepsStatus } from "../../../../../types/steps";
 import { cn } from "../../../lib/cn";
 import { messageOf } from "../../../lib/message";
 import {
@@ -34,9 +35,11 @@ import {
   stepsState,
   stepsStatus,
   stepsStop,
+  stepsTargets,
 } from "../../../lib/steps-client";
 import { useSettingsSection } from "../../../lib/use-settings-section";
 import { Button } from "../../Button";
+import { SETTING_SELECT } from "../../SettingRow";
 import { StepsLibrary } from "./StepsLibrary";
 import { StepsSession } from "./StepsSession";
 import { StepsSettings } from "./StepsSettings";
@@ -53,7 +56,7 @@ const FEATURES: { id: string; icon: typeof Monitor; title: string; text: string 
   { id: "clicks", icon: Highlighter, title: "Every click, highlighted", text: "A screenshot for each click, drag, scroll, and window change, with the control circled." },
   { id: "words", icon: Wand2, title: "Steps written for you", text: "Plain sentences from the names Windows gives each button, menu, and field, plus a summary." },
   { id: "privacy", icon: ShieldCheck, title: "Private by default", text: "Password fields are never recorded. Hide all typing, skip programs, and blur anything afterwards." },
-  { id: "share", icon: ListChecks, title: "Edit, then share", text: "Reorder, reword, annotate, and export as a web page, Markdown, ZIP, or text." },
+  { id: "share", icon: ListChecks, title: "Edit, then share", text: "Reorder, reword, annotate, and export as a web page, PDF, video, Markdown, ZIP, or text." },
 ];
 
 function settingsOf(state: StepsState) {
@@ -71,6 +74,8 @@ export function StepsRecorder() {
   const [items, setItems] = useState<StepsSessionEntry[]>([]);
   const [selected, setSelected] = useState("");
   const [scope, setScope] = useState<StepsScope>("monitor");
+  const [targets, setTargets] = useState<StepsCaptureTarget[]>([]);
+  const [target, setTarget] = useState("");
   const [masked, setMasked] = useState(false);
   const [title, setTitle] = useState("");
   const [comment, setComment] = useState<string | null>(null);
@@ -79,6 +84,12 @@ export function StepsRecorder() {
   const [now, setNow] = useState(() => performance.now());
   const stamp = useRef({ elapsed: 0, at: performance.now() });
   const liveId = useRef("");
+
+  const loadTargets = useCallback(() => {
+    void stepsTargets()
+      .then(setTargets)
+      .catch((caught: unknown) => setError(messageOf(caught)));
+  }, [setError]);
 
   const loadLibrary = useCallback(
     (select?: string) => {
@@ -110,6 +121,7 @@ export function StepsRecorder() {
 
   useEffect(() => {
     document.title = "Recorder - Steps";
+    loadTargets();
     loadLibrary();
     void stepsStatus()
       .then(applyStatus)
@@ -126,7 +138,7 @@ export function StepsRecorder() {
     return () => {
       for (const pending of listening) void pending.then((stop) => stop());
     };
-  }, [applyStatus, loadLibrary, setError]);
+  }, [applyStatus, loadLibrary, loadTargets, setError]);
 
   useEffect(() => {
     if (!settings) return;
@@ -147,13 +159,20 @@ export function StepsRecorder() {
 
   const elapsed = phase === "recording" ? stamp.current.elapsed + Math.max(0, now - stamp.current.at) : (status?.elapsedMs ?? 0);
   const live = running ? (status?.sessionId ?? "") : "";
+  const picked = targets.filter((item) => item.kind === (scope === "window" ? "window" : "display"));
+  const chosen = picked.some((item) => item.id === target) ? target : (picked[0]?.id ?? "");
+
+  useEffect(() => {
+    if (running) return;
+    loadTargets();
+  }, [loadTargets, running, scope]);
 
   async function start() {
     if (!settings) return;
     setBusy(true);
     setError(null);
     try {
-      let next = await stepsStart({ scope, title: title.trim() });
+      let next = await stepsStart({ scope, title: title.trim(), target: chosen });
       if (masked !== settings.maskAllText) next = await stepsSetMask(masked);
       applyStatus(next);
       setTitle("");
@@ -302,7 +321,7 @@ export function StepsRecorder() {
                     type="button"
                     role="radio"
                     aria-checked={scope === item.id}
-                    title={item.id === "monitor" ? "Screenshots show the whole screen" : "Screenshots show only the window you used"}
+                    title={item.id === "monitor" ? "Record the screen you pick" : "Record the window you pick"}
                     className={cn("inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-sm text-zinc-300", scope === item.id ? "bg-zinc-700 text-white" : "hover:bg-zinc-800")}
                     onClick={() => setScope(item.id)}
                   >
@@ -312,6 +331,27 @@ export function StepsRecorder() {
                 );
               })}
             </div>
+            <select
+              id="steps-target-select"
+              aria-label={scope === "window" ? "Window to record" : "Screen to record"}
+              className={cn(SETTING_SELECT, "max-w-80 min-w-48")}
+              value={chosen}
+              onChange={(event) => setTarget(event.target.value)}
+            >
+              {picked.length === 0 ? (
+                <option id="steps-target-none" value="">
+                  {scope === "window" ? "No windows open" : "No screens found"}
+                </option>
+              ) : null}
+              {picked.map((item) => (
+                <option id={`steps-target-${item.id}`} key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <Button id="steps-target-refresh" variant="ghost" size="sm" aria-label="Refresh the list" title="Refresh the list" onClick={loadTargets}>
+              <RefreshCw id="steps-target-refresh-icon" className="size-4" aria-hidden />
+            </Button>
             <input
               id="steps-start-title"
               value={title}
@@ -334,7 +374,7 @@ export function StepsRecorder() {
               <EyeOff id="steps-start-mask-icon" className="size-4" aria-hidden />
               {masked ? "Typing hidden" : "Hide typing"}
             </Button>
-            <Button id="steps-start" variant="primary" disabled={busy || !settings} onClick={() => void start()}>
+            <Button id="steps-start" variant="primary" disabled={busy || !settings || !chosen} onClick={() => void start()}>
               <Footprints id="steps-start-icon" className="size-4" aria-hidden />
               {busy ? "Starting…" : "Start recording"}
             </Button>
