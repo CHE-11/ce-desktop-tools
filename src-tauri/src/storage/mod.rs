@@ -4,7 +4,7 @@
 
 mod apps;
 pub mod commands;
-mod drives;
+pub(crate) mod drives;
 mod dupes;
 pub(crate) mod exclude;
 pub(crate) mod junk;

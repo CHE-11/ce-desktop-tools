@@ -63,6 +63,7 @@ import { ShellMenuView } from "./components/Modules/ShellMenuView/ShellMenuView"
 import { ShellExView } from "./components/Modules/ShellExView/ShellExView";
 import { SymlinkCreator } from "./components/Modules/SymlinkCreator/SymlinkCreator";
 import { EnvEditor } from "./components/Modules/EnvEditor/EnvEditor";
+import { SystemOptimizer } from "./components/Modules/SystemOptimizer/SystemOptimizer";
 
 function keepUnlockedSnippets(current: ExpansionState, next: ExpansionState): ExpansionState {
   if (!next.locked || next.snippets.length > 0) {
@@ -425,6 +426,7 @@ export function HomePage() {
           {tool === "ai-usage" ? <AiUsage /> : null}
           {tool === "sound-mixer" ? <SoundMixer /> : null}
           {tool === "startup-apps" ? <StartupApps /> : null}
+          {tool === "system-optimizer" ? <SystemOptimizer /> : null}
           {tool === "storage" ? <StorageOptimizer /> : null}
           {tool === "bleachbit" ? <BleachBit /> : null}
           {tool === "recycle-bin" ? <RecycleBin /> : null}

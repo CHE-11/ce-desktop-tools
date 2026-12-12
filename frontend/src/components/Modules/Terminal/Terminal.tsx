@@ -154,6 +154,17 @@ function updateGroup(layout: Layout, groupId: string | null, change: Partial<Tab
   return { ...layout, groups: layout.groups.map((group) => (group.id === groupId ? { ...group, ...change } : group)) };
 }
 
+/** Swap a restarted terminal into the same tab and split position. */
+function replaceTab(layout: Layout, oldId: string, newId: string): Layout {
+  return {
+    ...layout,
+    groups: layout.groups.map((group) => ({
+      ...group,
+      panes: group.panes.map((pane) => (pane === oldId ? newId : pane)),
+    })),
+  };
+}
+
 function shellMatchesExtension(shell: ShellKind, extension: TerminalScriptExtension) {
   if (extension === "cmd" || extension === "bat") {
     return shell === "cmd";
@@ -185,8 +196,8 @@ export function TerminalTool({ active }: Props) {
   const [newShell, setNewShell] = useState<ShellKind>("powershell");
   const [shellMenuOpen, setShellMenuOpen] = useState(false);
   const shellMenuRef = useRef<HTMLDivElement>(null);
-  const [asAdmin, setAsAdmin] = useState(false);
   const [cwd, setCwd] = useState<string | null>(null);
+  const [restartingAdmin, setRestartingAdmin] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [paste, setPaste] = useState<{ text: string; tabId: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -358,7 +369,47 @@ export function TerminalTool({ active }: Props) {
 
   function splitTab(id: string) {
     const anchor = tabs.find((tab) => tab.id === id);
-    void openTab(anchor?.shell ?? preferredShell, cwd, asAdmin, id);
+    void openTab(anchor?.shell ?? preferredShell, cwd, false, id);
+  }
+
+  async function restartAsAdmin() {
+    if (restartingAdmin) {
+      return;
+    }
+    setRestartingAdmin(true);
+    setError(null);
+    try {
+      const snapshot = tabs;
+      if (snapshot.length === 0) {
+        await openTab(preferredShell, cwd, true);
+        return;
+      }
+      let openedExternal = false;
+      let restarted = 0;
+      for (const tab of snapshot) {
+        const result = await terminalSpawn(tab.shell, tab.cwd || cwd, 120, 30, true);
+        if (result.kind === "externalWindow") {
+          openedExternal = true;
+          closeTab(tab.id);
+          continue;
+        }
+        const next: Tab = { ...result.session, title: tab.title, exited: false };
+        setTabs((list) => list.map((item) => (item.id === tab.id ? next : item)));
+        setLayout((current) => replaceTab(current, tab.id, next.id));
+        views.current.delete(tab.id);
+        void terminalKill(tab.id).catch(() => undefined);
+        restarted += 1;
+      }
+      if (openedExternal) {
+        flash(snapshot.length === 1 ? "Opened an elevated shell in a new window." : "Opened elevated shells in new windows.");
+      } else if (restarted > 0) {
+        flash(restarted === 1 ? "Restarted the terminal as administrator." : "Restarted terminals as administrator.");
+      }
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setRestartingAdmin(false);
+    }
   }
 
   function setSplitRatio(ratio: number) {
@@ -485,11 +536,8 @@ export function TerminalTool({ active }: Props) {
         return;
       }
       const shell = shellForExtension(extension, settings.defaultShell);
-      const tab = await openTab(shell, cwd, asAdmin);
+      const tab = await openTab(shell, cwd, false);
       if (!tab) {
-        if (asAdmin) {
-          setError(`Opened an elevated ${shell} window. Paste the script there, or turn Admin off to run it in-app.`);
-        }
         return;
       }
       // PowerShell is slow to show a prompt; writing earlier drops the script.
@@ -667,9 +715,9 @@ export function TerminalTool({ active }: Props) {
             id="terminal-new-tab"
             type="button"
             aria-label="New tab"
-            title={asAdmin ? "New elevated tab" : "New tab"}
+            title="New tab"
             className="flex size-7 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
-            onClick={() => void openTab(preferredShell, cwd, asAdmin)}
+            onClick={() => void openTab(preferredShell, cwd, false)}
           >
             <Plus id="terminal-new-tab-icon" className="size-4" aria-hidden="true" />
           </button>
@@ -702,7 +750,7 @@ export function TerminalTool({ active }: Props) {
                     className="flex w-full items-center px-3 py-1.5 text-left text-xs text-zinc-100 hover:bg-zinc-800"
                     onClick={() => {
                       setShellMenuOpen(false);
-                      void openTab(shell.id, cwd, asAdmin);
+                      void openTab(shell.id, cwd, false);
                     }}
                   >
                     {shell.label}
@@ -712,6 +760,18 @@ export function TerminalTool({ active }: Props) {
             ) : null}
           </div>
         </div>
+        <button
+          id="terminal-restart-admin"
+          type="button"
+          disabled={restartingAdmin}
+          aria-label="Restart as admin"
+          title="Restart terminals as administrator. If this app is not elevated, Windows opens a separate elevated console after UAC."
+          className="mb-0.5 ml-auto flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+          onClick={() => void restartAsAdmin()}
+        >
+          <Shield id="terminal-restart-admin-icon" className="size-3.5 text-amber-400" aria-hidden="true" />
+          Restart as admin
+        </button>
       </header>
 
       <div id="terminal-toolbar" className="flex flex-wrap items-center gap-1 border-b border-zinc-800 px-2 py-1 [&_button]:text-[11px] [&_label]:text-[11px]">
@@ -731,22 +791,6 @@ export function TerminalTool({ active }: Props) {
             {cwd ? baseName(cwd) : "Home"}
           </span>
         </Button>
-        <Button
-          id="terminal-new-admin"
-          variant={asAdmin ? "secondary" : "ghost"}
-          size="xs"
-          aria-pressed={asAdmin}
-          title={
-            asAdmin
-              ? "New shells run as administrator. If this app is not elevated, Windows opens a separate elevated console after UAC."
-              : "New shells run as a regular user"
-          }
-          onClick={() => setAsAdmin((value) => !value)}
-        >
-          <Shield id="terminal-new-admin-icon" className={cn("size-3.5", asAdmin && "text-amber-400")} aria-hidden="true" />
-          Admin
-        </Button>
-
         <Button
           id="terminal-copy-last"
           variant="ghost"
@@ -878,7 +922,7 @@ export function TerminalTool({ active }: Props) {
           {tabs.length === 0 ? (
             <div id="terminal-empty" className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-zinc-500">
               <p id="terminal-empty-copy">No terminals are open.</p>
-              <Button id="terminal-empty-new" variant="primary" onClick={() => void openTab(preferredShell, cwd, asAdmin)}>
+              <Button id="terminal-empty-new" variant="primary" onClick={() => void openTab(preferredShell, cwd, false)}>
                 <Plus id="terminal-empty-new-icon" className="size-3.5" aria-hidden="true" />
                 New terminal
               </Button>

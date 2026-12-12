@@ -174,6 +174,11 @@ const TOOLS: &[Entry] = &[
         keywords: "autostart boot logon sign-in run scheduled tasks services startup programs",
     },
     Entry {
+        id: "system-optimizer",
+        title: "System Optimizer",
+        keywords: "leak zombie handles memory startup drivers slow diagnose speed pool tags",
+    },
+    Entry {
         id: "storage",
         title: "Storage Optimizer",
         keywords: "disk space cleanup junk duplicates large files uninstall caches wipe delete permanently build folders cleaner",

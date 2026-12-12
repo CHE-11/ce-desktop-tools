@@ -15,6 +15,7 @@ export const TOOLS = [
   { id: "processes", label: "Processes", lockable: false },
   { id: "sound-mixer", label: "Sound Mixer", lockable: false },
   { id: "startup-apps", label: "Startup Apps", lockable: false },
+  { id: "system-optimizer", label: "System Optimizer", lockable: false },
   { id: "storage", label: "Storage Optimizer", lockable: false },
   { id: "bleachbit", label: "BleachBit", lockable: false },
   { id: "recycle-bin", label: "Recycle Bin", lockable: false },

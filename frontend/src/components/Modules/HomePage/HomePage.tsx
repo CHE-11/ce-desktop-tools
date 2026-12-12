@@ -43,7 +43,7 @@ const CATEGORIES: readonly Category[] = [
     label: "System",
     summary: "See what runs on this computer and free up space.",
     accent: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
-    modules: ["launcher", "terminal", "processes", "sound-mixer", "startup-apps", "shell-menu-view", "shellex-view", "env-editor", "permissions", "storage", "recycle-bin", "bleachbit"],
+    modules: ["launcher", "terminal", "processes", "sound-mixer", "startup-apps", "system-optimizer", "shell-menu-view", "shellex-view", "env-editor", "permissions", "storage", "recycle-bin", "bleachbit"],
   },
   {
     id: "network",
@@ -90,6 +90,7 @@ const DESCRIPTIONS: Record<ModuleId, string> = {
   processes: "Close a stuck program, or find what is using a port or holding a file open.",
   "sound-mixer": "Change the volume and mute state of playback devices, recording devices, and each app.",
   "startup-apps": "Everything Windows starts at sign-in or boot, including tasks and services.",
+  "system-optimizer": "Check for process leaks, memory pressure, handle bloat, driver errors, and software that slows the computer.",
   permissions: "See which apps use your location, microphone, camera, and more, and block any app from them.",
   storage: "See what fills each drive, then clear junk, build output, and duplicates.",
   "recycle-bin": "Browse, restore, or shred what is in the Recycle Bin on every drive.",

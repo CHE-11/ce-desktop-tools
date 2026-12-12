@@ -48,6 +48,7 @@ mod startup_apps;
 mod stay_awake;
 mod steps;
 mod storage;
+mod system_optimizer;
 mod symlink_creator;
 mod taskbar;
 mod terminal;
@@ -1663,6 +1664,7 @@ pub fn run() {
             app.manage(folder_rules::FolderRules::start(app.handle().clone()));
             app.manage(permissions::Permissions::start(app.handle().clone()));
             app.manage(storage::Storage::default());
+            app.manage(system_optimizer::SystemOptimizer::default());
             app.manage(shred::Shredder::default());
             app.manage(deep_search::DeepSearch::default());
             if let Ok(settings) = app_settings::app_settings(app.handle()) {
@@ -1860,6 +1862,10 @@ pub fn run() {
             storage::commands::storage_settings,
             storage::commands::storage_save_settings,
             storage::commands::storage_check_rules,
+            system_optimizer::commands::system_optimizer_snapshot,
+            system_optimizer::commands::system_optimizer_leak_test_start,
+            system_optimizer::commands::system_optimizer_leak_test_cancel,
+            system_optimizer::commands::system_optimizer_leak_test_status,
             shred::shred_measure,
             shred::shred_paths,
             shred::shred_cancel,
