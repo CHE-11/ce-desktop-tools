@@ -24,6 +24,14 @@ export function terminalSpawn(
   return invoke<TerminalSpawnResult>("terminal_spawn", { shell, cwd, cols, rows, admin });
 }
 
+export function terminalOpenWindowsTerminalAdmin(cwd: string | null) {
+  return invoke<void>("terminal_open_windows_terminal_admin", { cwd });
+}
+
+export function terminalOpenPowerShellAdmin(cwd: string | null) {
+  return invoke<void>("terminal_open_powershell_admin", { cwd });
+}
+
 export function terminalWrite(id: string, data: string) {
   return invoke<void>("terminal_write", { id, data });
 }

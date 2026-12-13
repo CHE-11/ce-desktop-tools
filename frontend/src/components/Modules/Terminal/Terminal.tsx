@@ -27,6 +27,8 @@ import {
   terminalKill,
   terminalIsFolder,
   terminalList,
+  terminalOpenPowerShellAdmin,
+  terminalOpenWindowsTerminalAdmin,
   terminalSettings,
   terminalSettingsSave,
   terminalShells,
@@ -154,17 +156,6 @@ function updateGroup(layout: Layout, groupId: string | null, change: Partial<Tab
   return { ...layout, groups: layout.groups.map((group) => (group.id === groupId ? { ...group, ...change } : group)) };
 }
 
-/** Swap a restarted terminal into the same tab and split position. */
-function replaceTab(layout: Layout, oldId: string, newId: string): Layout {
-  return {
-    ...layout,
-    groups: layout.groups.map((group) => ({
-      ...group,
-      panes: group.panes.map((pane) => (pane === oldId ? newId : pane)),
-    })),
-  };
-}
-
 function shellMatchesExtension(shell: ShellKind, extension: TerminalScriptExtension) {
   if (extension === "cmd" || extension === "bat") {
     return shell === "cmd";
@@ -197,7 +188,6 @@ export function TerminalTool({ active }: Props) {
   const [shellMenuOpen, setShellMenuOpen] = useState(false);
   const shellMenuRef = useRef<HTMLDivElement>(null);
   const [cwd, setCwd] = useState<string | null>(null);
-  const [restartingAdmin, setRestartingAdmin] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [paste, setPaste] = useState<{ text: string; tabId: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -370,46 +360,6 @@ export function TerminalTool({ active }: Props) {
   function splitTab(id: string) {
     const anchor = tabs.find((tab) => tab.id === id);
     void openTab(anchor?.shell ?? preferredShell, cwd, false, id);
-  }
-
-  async function restartAsAdmin() {
-    if (restartingAdmin) {
-      return;
-    }
-    setRestartingAdmin(true);
-    setError(null);
-    try {
-      const snapshot = tabs;
-      if (snapshot.length === 0) {
-        await openTab(preferredShell, cwd, true);
-        return;
-      }
-      let openedExternal = false;
-      let restarted = 0;
-      for (const tab of snapshot) {
-        const result = await terminalSpawn(tab.shell, tab.cwd || cwd, 120, 30, true);
-        if (result.kind === "externalWindow") {
-          openedExternal = true;
-          closeTab(tab.id);
-          continue;
-        }
-        const next: Tab = { ...result.session, title: tab.title, exited: false };
-        setTabs((list) => list.map((item) => (item.id === tab.id ? next : item)));
-        setLayout((current) => replaceTab(current, tab.id, next.id));
-        views.current.delete(tab.id);
-        void terminalKill(tab.id).catch(() => undefined);
-        restarted += 1;
-      }
-      if (openedExternal) {
-        flash(snapshot.length === 1 ? "Opened an elevated shell in a new window." : "Opened elevated shells in new windows.");
-      } else if (restarted > 0) {
-        flash(restarted === 1 ? "Restarted the terminal as administrator." : "Restarted terminals as administrator.");
-      }
-    } catch (caught) {
-      setError(messageOf(caught));
-    } finally {
-      setRestartingAdmin(false);
-    }
   }
 
   function setSplitRatio(ratio: number) {
@@ -756,22 +706,37 @@ export function TerminalTool({ active }: Props) {
                     {shell.label}
                   </button>
                 ))}
+                <div className="my-1 border-t border-zinc-700" role="separator" />
+                <button
+                  id="terminal-new-shell-windows-terminal-admin"
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center px-3 py-1.5 text-left text-xs text-zinc-100 hover:bg-zinc-800"
+                  onClick={() => {
+                    setShellMenuOpen(false);
+                    void terminalOpenWindowsTerminalAdmin(cwd).then(() => flash("Opened Windows Terminal as administrator."))
+                      .catch((caught) => setError(messageOf(caught)));
+                  }}
+                >
+                  Windows Terminal (Admin)
+                </button>
+                <button
+                  id="terminal-new-shell-powershell-admin"
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center px-3 py-1.5 text-left text-xs text-zinc-100 hover:bg-zinc-800"
+                  onClick={() => {
+                    setShellMenuOpen(false);
+                    void terminalOpenPowerShellAdmin(cwd).then(() => flash("Opened PowerShell as administrator."))
+                      .catch((caught) => setError(messageOf(caught)));
+                  }}
+                >
+                  PowerShell 7 (Admin)
+                </button>
               </div>
             ) : null}
           </div>
         </div>
-        <button
-          id="terminal-restart-admin"
-          type="button"
-          disabled={restartingAdmin}
-          aria-label="Restart as admin"
-          title="Restart terminals as administrator. If this app is not elevated, Windows opens a separate elevated console after UAC."
-          className="mb-0.5 ml-auto flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
-          onClick={() => void restartAsAdmin()}
-        >
-          <Shield id="terminal-restart-admin-icon" className="size-3.5 text-amber-400" aria-hidden="true" />
-          Restart as admin
-        </button>
       </header>
 
       <div id="terminal-toolbar" className="flex flex-wrap items-center gap-1 border-b border-zinc-800 px-2 py-1 [&_button]:text-[11px] [&_label]:text-[11px]">

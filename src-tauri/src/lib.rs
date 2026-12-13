@@ -969,6 +969,16 @@ async fn terminal_spawn(
 }
 
 #[tauri::command]
+fn terminal_open_windows_terminal_admin(cwd: Option<String>) -> Result<(), String> {
+    terminal::open_windows_terminal_admin(cwd)
+}
+
+#[tauri::command]
+fn terminal_open_powershell_admin(cwd: Option<String>) -> Result<(), String> {
+    terminal::open_powershell_admin(cwd)
+}
+
+#[tauri::command]
 fn terminal_write(
     terminals: tauri::State<'_, terminal::Terminals>,
     id: String,
@@ -1793,6 +1803,8 @@ pub fn run() {
             file_assoc_open_default_apps,
             terminal_shells,
             terminal_spawn,
+            terminal_open_windows_terminal_admin,
+            terminal_open_powershell_admin,
             terminal_write,
             terminal_prepare_script,
             terminal_resize,

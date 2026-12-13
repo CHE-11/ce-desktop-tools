@@ -1,0 +1,49 @@
+"Install Deps":
+  command: "pnpm install"
+  color: "#8fbce1"
+
+"Run Dev":
+  command: "pnpm tauri dev"
+  color: "#cef413"
+  isBackground: true
+  readyPattern: "ce-desktop-tools\\.exe|Finished .*dev.* profile"
+
+"Bump":
+  command: "pnpm version:bump"
+  group:
+    kind: build
+    isDefault: true
+  color: "#c49816"
+
+"Build":
+  command: "pnpm build:exe"
+  group:
+    kind: build
+    isDefault: true
+  color: "#35f835"
+
+"Publish":
+  command: "pnpm publish:exe"
+  color: "#c084fc"
+
+"Cargo Audit":
+  command: 'cargo audit --file "${workspaceFolder}/src-tauri/Cargo.lock"'
+  group:
+    kind: build
+    isDefault: true
+  options:
+    cwd: "${workspaceFolder}/src-tauri"
+  color: "#ffb22d"
+  presentation:
+    close: false
+
+"Cargo Clean":
+  command: "cargo clean"
+  group:
+    kind: build
+    isDefault: true
+  options:
+    cwd: "${workspaceFolder}/src-tauri"
+  color: "#ff0202"
+  presentation:
+    close: true

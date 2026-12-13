@@ -90,6 +90,69 @@ pub fn shells() -> Vec<ShellInfo> {
     found
 }
 
+pub fn open_windows_terminal_admin(cwd: Option<String>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::{PCWSTR, w};
+
+        let executable = which("wt.exe")
+            .ok_or_else(|| "Windows Terminal could not be found.".to_string())?;
+        let directory = cwd
+            .map(|path| path.trim().to_string())
+            .filter(|path| !path.is_empty() && Path::new(path).is_dir())
+            .or_else(|| std::env::var("USERPROFILE").ok())
+            .unwrap_or_else(|| "C:\\".into());
+        let file: Vec<u16> = executable.as_os_str().encode_wide().chain(Some(0)).collect();
+        let params: Vec<u16> = OsStr::new("-w new new-tab -- pwsh.exe -NoLogo")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let dir: Vec<u16> = OsStr::new(&directory).encode_wide().chain(Some(0)).collect();
+        let code = unsafe {
+            ShellExecuteW(
+                None,
+                w!("runas"),
+                PCWSTR(file.as_ptr()),
+                PCWSTR(params.as_ptr()),
+                PCWSTR(dir.as_ptr()),
+                SW_SHOWNORMAL,
+            )
+        };
+        let code = code.0 as isize;
+        if code > 32 {
+            Ok(())
+        } else {
+            Err(match code {
+                5 => "Elevation was refused or cancelled.".into(),
+                2 => "Windows Terminal could not be found.".into(),
+                other => format!("Couldn't start Windows Terminal as administrator (Windows error {other})."),
+            })
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cwd;
+        Err("Windows Terminal elevation only works on Windows.".into())
+    }
+}
+
+pub fn open_powershell_admin(cwd: Option<String>) -> Result<(), String> {
+    let shell = shells()
+        .into_iter()
+        .find(|shell| shell.id == "pwsh")
+        .ok_or_else(|| "PowerShell 7 is not installed.".to_string())?;
+    let directory = cwd
+        .map(|path| path.trim().to_string())
+        .filter(|path| !path.is_empty() && Path::new(path).is_dir())
+        .or_else(|| std::env::var("USERPROFILE").ok())
+        .unwrap_or_else(|| "C:\\".into());
+    spawn_elevated_external(&shell.path, &shell.id, &directory)
+}
+
 impl Terminals {
     pub fn spawn(
         &self,
