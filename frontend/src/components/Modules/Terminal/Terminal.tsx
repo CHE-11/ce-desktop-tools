@@ -689,7 +689,7 @@ export function TerminalTool({ active }: Props) {
                 id="terminal-new-shell-menu"
                 role="menu"
                 aria-label="Shells"
-                className="absolute left-0 top-full z-20 mt-1 min-w-44 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-lg"
+                className="absolute left-0 top-full z-20 mt-1 w-[180px] rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-lg"
               >
                 {shells.map((shell) => (
                   <button
