@@ -14,6 +14,7 @@ import {
 } from "../../../lib/system-optimizer-client";
 import { useConfirm } from "../../../lib/use-confirm";
 import { Button } from "../../Button";
+import { AssistantTab } from "./AssistantTab";
 import { EventsTab } from "./EventsTab";
 import { LeaksTab } from "./LeaksTab";
 import { OverviewTab } from "./OverviewTab";
@@ -21,7 +22,7 @@ import { SoftwareTab } from "./SoftwareTab";
 import { SpeedTab } from "./SpeedTab";
 import { reportText } from "./system-optimizer-format";
 
-type Tab = "overview" | "leaks" | "speed" | "software" | "events";
+type Tab = "overview" | "leaks" | "speed" | "software" | "events" | "assistant";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -29,6 +30,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "speed", label: "Speed" },
   { id: "software", label: "Software" },
   { id: "events", label: "Events" },
+  { id: "assistant", label: "Assistant" },
 ];
 
 export function SystemOptimizer() {
@@ -196,6 +198,12 @@ export function SystemOptimizer() {
         {snapshot && tab === "speed" ? <SpeedTab snapshot={snapshot} /> : null}
         {snapshot && tab === "software" ? <SoftwareTab snapshot={snapshot} /> : null}
         {snapshot && tab === "events" ? <EventsTab snapshot={snapshot} /> : null}
+        <div
+          id="system-optimizer-assistant-host"
+          className={cn("min-h-0 flex-1 flex-col", tab === "assistant" ? "flex" : "hidden")}
+        >
+          <AssistantTab snapshot={snapshot} />
+        </div>
       </div>
     </section>
   );

@@ -171,6 +171,56 @@ export type SystemSnapshot = {
   notes: string[];
 };
 
+export type OpenAiKeyStatus = {
+  saved: boolean;
+};
+
+export type ChatToolCall = {
+  id: string;
+  name: string;
+  arguments: string;
+};
+
+export type ChatTurn = {
+  role: "user" | "assistant" | "tool" | string;
+  content: string;
+  toolCallId?: string;
+  toolCalls?: ChatToolCall[];
+};
+
+export type ChatRequest = {
+  messages: ChatTurn[];
+  snapshotSummary?: string;
+  model?: string;
+};
+
+export type OpenAiModel = {
+  id: string;
+  ownedBy: string;
+  created: number;
+};
+
+export type PendingScript = {
+  id: string;
+  reason: string;
+  script: string;
+};
+
+export type ChatReply = {
+  text: string;
+  pending: PendingScript | null;
+  assistant: ChatTurn;
+};
+
+export type ScriptResult = {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  timedOut: boolean;
+  cancelled: boolean;
+  output: string;
+};
+
 export type LeakTestStatus = {
   running: boolean;
   cancelled: boolean;

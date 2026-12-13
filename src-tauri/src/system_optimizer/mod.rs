@@ -1,19 +1,35 @@
 //! Read-only system diagnostics: leaks, memory, drivers, events, and startup load.
 
+mod chat;
 mod collect;
 pub mod commands;
+mod credentials;
 mod events;
 mod leak_test;
 mod pool;
+mod script;
 
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use serde::Serialize;
 
-#[derive(Default)]
 pub struct SystemOptimizer {
     leak: Mutex<LeakJob>,
+    pub(crate) script_running: AtomicBool,
+    pub(crate) script_cancel: AtomicBool,
+    pub(crate) script_pid: Mutex<Option<u32>>,
+}
+
+impl Default for SystemOptimizer {
+    fn default() -> Self {
+        Self {
+            leak: Mutex::new(LeakJob::default()),
+            script_running: AtomicBool::new(false),
+            script_cancel: AtomicBool::new(false),
+            script_pid: Mutex::new(None),
+        }
+    }
 }
 
 struct LeakJob {
