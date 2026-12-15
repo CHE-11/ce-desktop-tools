@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   CreateLinkRequest,
   CreateLinkResult,
+  LinkHistoryEntry,
   InspectLinkResult,
   ScannedLink,
   SymlinkEnvStatus,
@@ -9,6 +10,10 @@ import type {
 
 export function symlinkEnvStatus() {
   return invoke<SymlinkEnvStatus>("symlink_env_status");
+}
+
+export function symlinkHistory() {
+  return invoke<LinkHistoryEntry[]>("symlink_history");
 }
 
 export function symlinkOpenDeveloperSettings() {

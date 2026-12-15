@@ -15,11 +15,17 @@ export interface CreateLinkRequest {
 }
 
 export interface CreateLinkResult {
+  historyWarning: string | null;
   linkPath: string;
   targetPath: string;
   storedTarget: string;
   kind: LinkKind;
   mklinkCommand: string;
+}
+
+export interface LinkHistoryEntry extends Omit<CreateLinkRequest, "overwriteLink"> {
+  computerName: string;
+  createdAt: number;
 }
 
 export interface InspectLinkResult {

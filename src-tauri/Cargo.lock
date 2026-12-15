@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "ce-desktop-tools"
-version = "1.0.111"
+version = "1.0.112"
 dependencies = [
  "aes-gcm",
  "argon2",

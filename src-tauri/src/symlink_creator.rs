@@ -38,11 +38,98 @@ pub struct CreateLinkRequest {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateLinkResult {
+    pub history_warning: Option<String>,
     pub link_path: String,
     pub target_path: String,
     pub stored_target: String,
     pub kind: LinkKind,
     pub mklink_command: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    computer_name: String,
+    created_at: u64,
+    kind: LinkKind,
+    link_path: String,
+    target_path: String,
+    relative: bool,
+}
+
+fn history_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let folder = crate::app_settings::settings_folder(app)?;
+    let root = if folder.is_empty() {
+        app.path().app_data_dir().map_err(|e| e.to_string())?
+    } else {
+        PathBuf::from(folder)
+    };
+    Ok(root.join("symlink-history"))
+}
+
+static HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn append_history(dir: &Path, entry: &HistoryEntry) -> Result<(), String> {
+    use std::io::Write;
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // Separate logs keep synced PCs from rewriting each other's records.
+    let name = entry.computer_name.replace(['/', '\\', ':'], "_");
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(format!("links-{name}.jsonl")))
+        .map_err(|e| e.to_string())?;
+    let mut line = serde_json::to_vec(entry).map_err(|e| e.to_string())?;
+    line.push(b'\n');
+    file.write_all(&line).map_err(|e| e.to_string())
+}
+
+pub fn history(app: &tauri::AppHandle) -> Result<Vec<HistoryEntry>, String> {
+    read_history(&history_dir(app)?)
+}
+
+fn read_history(dir: &Path) -> Result<Vec<HistoryEntry>, String> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let files = match std::fs::read_dir(dir) {
+        Ok(files) => files,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut entries = Vec::<HistoryEntry>::new();
+    for file in files {
+        let path = file.map_err(|e| e.to_string())?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        entries.extend(data.lines().filter_map(|line| serde_json::from_str::<HistoryEntry>(line).ok()));
+    }
+    entries.sort_by_key(|entry| entry.created_at);
+    entries.reverse();
+    Ok(entries)
+}
+
+pub fn create_and_log(
+    app: &tauri::AppHandle,
+    request: CreateLinkRequest,
+) -> Result<CreateLinkResult, String> {
+    let relative = request.relative;
+    let mut result = create_link(request)?;
+    let entry = HistoryEntry {
+        computer_name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Unknown PC".into()),
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64,
+        kind: result.kind,
+        link_path: result.link_path.clone(),
+        target_path: result.target_path.clone(),
+        relative,
+    };
+    result.history_warning = history_dir(app).and_then(|dir| append_history(&dir, &entry)).err();
+    Ok(result)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -408,6 +495,7 @@ mod imp {
 
         let mklink_command = mklink_preview(request.kind, &link_str, &stored_target);
         Ok(CreateLinkResult {
+            history_warning: None,
             link_path: link_str,
             target_path: abs_target,
             stored_target,

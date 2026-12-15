@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   CreateLinkResult,
   InspectLinkResult,
+  LinkHistoryEntry,
   LinkKind,
   ScannedLink,
   SymlinkEnvStatus,
@@ -28,6 +29,7 @@ import {
   symlinkCreate,
   symlinkDelete,
   symlinkEnvStatus,
+  symlinkHistory,
   symlinkInspect,
   symlinkOpenDeveloperSettings,
   symlinkScan,
@@ -35,7 +37,7 @@ import {
 import { useConfirm } from "../../../lib/use-confirm";
 import { Button } from "../../Button";
 
-type TabId = "create" | "inspect";
+type TabId = "create" | "inspect" | "history";
 
 interface LinkTypeMeta {
   id: LinkKind;
@@ -64,14 +66,14 @@ const LINK_TYPES: readonly LinkTypeMeta[] = [
     id: "junction",
     title: "Directory Junction",
     flag: "mklink /J",
-    summary: "NTFS mount-point to a local folder.",
+    summary: "Open a local folder from a second location.",
     note: "No admin or Developer Mode required. Local volumes only.",
   },
   {
     id: "hardLink",
     title: "Hard Link",
     flag: "mklink /H",
-    summary: "Direct NTFS entry sharing file data.",
+    summary: "Give one file a second name. Edits through either name change the same file.",
     note: "No admin required. Files on the same NTFS drive only.",
   },
 ];
@@ -136,7 +138,36 @@ export function SymlinkCreator() {
   const [targetInfo, setTargetInfo] = useState<InspectLinkResult | null>(null);
   const [creating, setCreating] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
-  const [history, setHistory] = useState<CreateLinkResult[]>([]);
+  const [history, setHistory] = useState<LinkHistoryEntry[] | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const [historyLimit, setHistoryLimit] = useState(50);
+
+  useEffect(() => {
+    if (tab !== "history" || creating) return;
+    let active = true;
+    setHistory(null);
+    setHistoryError("");
+    setHistoryLimit(50);
+    void symlinkHistory()
+      .then((items) => { if (active) setHistory(items); })
+      .catch((error) => { if (active) setHistoryError(messageOf(error)); });
+    return () => { active = false; };
+  }, [tab, creating]);
+
+  function recreate(item: LinkHistoryEntry) {
+    const separator = Math.max(item.linkPath.lastIndexOf("\\"), item.linkPath.lastIndexOf("/"));
+    setDestFolder(item.linkPath.slice(0, separator + 1));
+    setLinkName(item.linkPath.slice(separator + 1));
+    setNameEdited(true);
+    setBatchTargets([]);
+    setTargetInput(item.targetPath);
+    setTargetInfo(null);
+    setKind(item.kind);
+    setRelative(item.relative);
+    setOverwriteLink(false);
+    setTab("create");
+    report(`Loaded from ${item.computerName}. Check both paths on this PC, then select Create Link.`);
+  }
 
   // Inspect & Scan tab state
   const [inspectInput, setInspectInput] = useState("");
@@ -168,12 +199,16 @@ export function SymlinkCreator() {
       setTargetInfo(null);
       return;
     }
+    let active = true;
     const timer = window.setTimeout(() => {
       void symlinkInspect(trimmed)
-        .then(setTargetInfo)
-        .catch(() => setTargetInfo(null));
+        .then((info) => { if (active) setTargetInfo(info); })
+        .catch(() => { if (active) setTargetInfo(null); });
     }, 180);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [targetInput, batchTargets.length]);
 
   const effectiveTargets = useMemo(
@@ -186,7 +221,7 @@ export function SymlinkCreator() {
       const sampleTarget = batchTargets[0];
       return joinWinPath(destFolder, basenameOf(sampleTarget));
     }
-    return joinWinPath(destFolder, linkName || basenameOf(targetInput));
+    return joinWinPath(destFolder, linkName.trim() || basenameOf(targetInput));
   }, [batchTargets, destFolder, linkName, targetInput]);
 
   const mklinkCommand = useMemo(
@@ -296,8 +331,9 @@ export function SymlinkCreator() {
       }
     }
 
-    if (created.length > 0) {
-      setHistory((prev) => [...created.reverse(), ...prev].slice(0, 25));
+    const unsaved = created.filter((result) => result.historyWarning);
+    if (unsaved.length) {
+      failures.unshift(`Could not save history for ${unsaved.length} created link(s). ${unsaved[0].historyWarning}`);
     }
 
     if (failures.length === 0) {
@@ -330,8 +366,7 @@ export function SymlinkCreator() {
   async function handleDeleteHistoryLink(linkPath: string) {
     try {
       await symlinkDelete(linkPath);
-      setHistory((prev) => prev.filter((item) => item.linkPath !== linkPath));
-      report(`Removed link ${linkPath} (target untouched).`);
+      report(`Removed ${linkPath} on this PC. Its history is still available.`);
     } catch (caught) {
       report(messageOf(caught), true);
     }
@@ -425,8 +460,7 @@ export function SymlinkCreator() {
               Symlink Creator
             </h1>
             <p id="symlink-summary" className="mt-1 text-sm text-zinc-400">
-              Create symbolic links, directory junctions, and hard links without typing mklink, or inspect and clean up
-              existing links safely.
+              A link lets you open the same file or folder from another location. Changes through the link affect the original.
             </p>
           </div>
           <div id="symlink-header-badges" className="flex shrink-0 items-center gap-2">
@@ -479,6 +513,17 @@ export function SymlinkCreator() {
           >
             Inspect & Scan
           </button>
+          <button
+            id="symlink-tab-history"
+            type="button"
+            onClick={() => setTab("history")}
+            className={cn(
+              "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+              tab === "history" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200",
+            )}
+          >
+            History
+          </button>
         </nav>
       </header>
 
@@ -494,7 +539,7 @@ export function SymlinkCreator() {
         </p>
       ) : null}
 
-      <div id="symlink-body" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
+      <div id="symlink-body" key={tab} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
         {tab === "create" ? (
           <>
             {needsSymlinkPrivilege ? (
@@ -531,7 +576,7 @@ export function SymlinkCreator() {
 
             <div id="symlink-kind-section" className="flex flex-col gap-2">
               <span id="symlink-kind-label" className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                1. Link Type
+                1. Choose a link type
               </span>
               <div id="symlink-kind-grid" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {LINK_TYPES.map((entry) => {
@@ -576,7 +621,7 @@ export function SymlinkCreator() {
               <div id="symlink-target-card" className="flex flex-col gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3.5">
                 <div id="symlink-target-header" className="flex items-center justify-between gap-2">
                   <span id="symlink-target-title" className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                    2. Target (Existing File or Folder)
+                    2. Choose the original file or folder (target)
                   </span>
                   <div id="symlink-target-browse-btns" className="flex items-center gap-1.5">
                     <Button id="symlink-browse-file" variant="outline" size="sm" onClick={() => void browseTargetFile()}>
@@ -666,7 +711,7 @@ export function SymlinkCreator() {
               <div id="symlink-dest-card" className="flex flex-col gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3.5">
                 <div id="symlink-dest-header" className="flex items-center justify-between gap-2">
                   <span id="symlink-dest-title" className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                    3. Link Destination
+                    3. Choose where the new link will appear
                   </span>
                   <Button id="symlink-browse-dest" variant="outline" size="sm" onClick={() => void browseDestinationFolder()}>
                     <FolderOpen id="symlink-browse-dest-icon" className="size-3.5" aria-hidden="true" />
@@ -714,6 +759,11 @@ export function SymlinkCreator() {
             </div>
 
             <div id="symlink-options-and-preview" className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-3.5">
+              <p id="symlink-review" className="break-all text-sm text-zinc-300">
+                {destFolder.trim() && effectiveTargets.length
+                  ? `${batchTargets.length ? "First link" : "New link"}  ${singleLinkPath} → ${effectiveTargets[0]}`
+                  : "Choose an existing destination folder. The link name goes inside it. Leave the name blank to use the original name."}
+              </p>
               <div id="symlink-options-row" className="flex flex-wrap items-center gap-5 text-sm text-zinc-300">
                 <label
                   id="symlink-relative-label"
@@ -730,7 +780,7 @@ export function SymlinkCreator() {
                     checked={relative && (kind === "fileSymlink" || kind === "dirSymlink")}
                     onChange={(event) => setRelative(event.target.checked)}
                   />
-                  Use relative path
+                  Store the target relative to the link folder when possible
                 </label>
                 <label
                   id="symlink-overwrite-label"
@@ -779,63 +829,90 @@ export function SymlinkCreator() {
               </div>
             </div>
 
-            {history.length > 0 ? (
-              <div id="symlink-history-section" className="flex flex-col gap-2">
-                <h2 id="symlink-history-title" className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                  Created This Session ({history.length})
-                </h2>
+          </>
+        ) : tab === "history" ? (
+          <div id="symlink-history-section" className="flex flex-col gap-3">
+            <h2 id="symlink-history-title" className="text-sm font-semibold text-zinc-100">
+              Creation history {history && `(${history.length})`}
+            </h2>
+            <p id="symlink-history-help" className="text-sm text-zinc-400">
+              Use the same synced settings folder on each PC to share history. Without one, history stays on this PC.
+              Recreate opens the saved paths for review. Reveal and Unlink use the path on this PC. Unlink keeps the record.
+            </p>
+            {!history?.length ? (
+              <p id="symlink-history-status" className={historyError ? "text-red-300" : "text-zinc-400"}>
+                {historyError || (creating || !history ? "Loading history…" : "Links you create here will appear in history.")}
+              </p>
+            ) : (
+              <>
                 <div id="symlink-history-list" className="divide-y divide-zinc-800 rounded-md border border-zinc-800">
-                  {history.map((item) => {
-                    const key = `hist-${item.linkPath}`;
+                  {history.slice(0, historyLimit).map((item, index) => {
+                    const key = `hist-${item.createdAt}-${index}`;
                     return (
                       <div
-                        id={`symlink-history-${item.linkPath}`}
-                        key={item.linkPath}
+                        id={`symlink-history-${index}`}
+                        key={key}
                         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
                       >
-                        <div id={`symlink-history-${item.linkPath}-info`} className="min-w-0 flex-1">
-                          <div id={`symlink-history-${item.linkPath}-top`} className="flex items-center gap-2">
+                        <div id={`symlink-history-${index}-info`} className="min-w-0 flex-1 basis-64">
+                          <div id={`symlink-history-${index}-top`} className="flex flex-wrap items-center gap-2">
                             <span
-                              id={`symlink-history-${item.linkPath}-kind`}
+                              id={`symlink-history-${index}-kind`}
                               className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] text-sky-300"
                             >
                               {KIND_LABELS[item.kind]}
                             </span>
-                            <span id={`symlink-history-${item.linkPath}-link`} className="truncate font-mono text-zinc-100">
+                            <span id={`symlink-history-${index}-link`} className="break-all font-mono text-zinc-100">
                               {item.linkPath}
                             </span>
                           </div>
-                          <p id={`symlink-history-${item.linkPath}-target`} className="mt-0.5 truncate font-mono text-zinc-400">
-                            → {item.storedTarget}
+                          <p id={`symlink-history-${index}-target`} className="mt-1 break-all font-mono text-zinc-400">
+                            → {item.targetPath}{item.relative ? " (relative requested)" : ""}
+                          </p>
+                          <p id={`symlink-history-${index}-meta`} className="mt-1 text-zinc-400">
+                            {item.computerName} · {new Date(item.createdAt).toLocaleString()}
                           </p>
                         </div>
-                        <div id={`symlink-history-${item.linkPath}-actions`} className="flex shrink-0 items-center gap-1">
+                        <div id={`symlink-history-${index}-actions`} className="flex flex-wrap items-center gap-1">
                           <Button
-                            id={`symlink-history-${item.linkPath}-reveal`}
+                            id={`symlink-history-${index}-recreate`}
+                            variant="outline"
+                            size="sm"
+                            onClick={() => recreate(item)}
+                          >
+                            Recreate on this PC
+                          </Button>
+                          <Button
+                            id={`symlink-history-${index}-reveal`}
                             variant="ghost"
                             size="sm"
                             onClick={() => void revealPath(item.linkPath).catch((c) => report(messageOf(c), true))}
                           >
-                            <FolderOpen id={`symlink-history-${item.linkPath}-reveal-icon`} className="size-3.5" aria-hidden="true" />
+                            <FolderOpen id={`symlink-history-${index}-reveal-icon`} className="size-3.5" aria-hidden="true" />
                             Reveal
                           </Button>
                           <Button
-                            id={`symlink-history-${item.linkPath}-delete`}
+                            id={`symlink-history-${index}-delete`}
                             variant={armed === key ? "destructive" : "ghost"}
                             size="sm"
                             onClick={() => confirm(key, () => void handleDeleteHistoryLink(item.linkPath))}
                           >
-                            <Trash2 id={`symlink-history-${item.linkPath}-delete-icon`} className="size-3.5" aria-hidden="true" />
-                            {armed === key ? "Confirm unlink" : "Unlink"}
+                            <Trash2 id={`symlink-history-${index}-delete-icon`} className="size-3.5" aria-hidden="true" />
+                            {armed === key ? "Confirm unlink" : "Unlink on this PC"}
                           </Button>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              </div>
-            ) : null}
-          </>
+                {history.length > historyLimit && (
+                  <Button id="symlink-history-more" variant="outline" onClick={() => setHistoryLimit(historyLimit + 50)}>
+                    Show more
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         ) : (
           <div id="symlink-inspect-view" className="flex flex-col gap-5">
             <div id="symlink-inspect-card" className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">

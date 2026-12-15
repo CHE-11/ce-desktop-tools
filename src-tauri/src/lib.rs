@@ -1333,11 +1333,19 @@ fn symlink_open_developer_settings() -> Result<(), String> {
 
 #[tauri::command]
 async fn symlink_create(
+    app: tauri::AppHandle,
     request: symlink_creator::CreateLinkRequest,
 ) -> Result<symlink_creator::CreateLinkResult, String> {
-    tauri::async_runtime::spawn_blocking(move || symlink_creator::create_link(request))
+    tauri::async_runtime::spawn_blocking(move || symlink_creator::create_and_log(&app, request))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn symlink_history(app: tauri::AppHandle) -> Result<Vec<symlink_creator::HistoryEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || symlink_creator::history(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1975,6 +1983,7 @@ pub fn run() {
             symlink_env_status,
             symlink_open_developer_settings,
             symlink_create,
+            symlink_history,
             symlink_inspect,
             symlink_scan,
             symlink_delete,
