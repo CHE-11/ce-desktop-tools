@@ -1703,7 +1703,9 @@ pub fn run() {
             app_window::install(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 file_tools::install(&window);
-                if !startup::started_in_background() {
+                let hidden = cfg!(debug_assertions)
+                    && std::env::var("CE_DESKTOP_TOOLS_DEV_HIDDEN").as_deref() == Ok("1");
+                if !hidden && !startup::started_in_background() {
                     let _ = window.show();
                 }
             }

@@ -2,6 +2,18 @@
   command: "pnpm install"
   color: "#8fbce1"
 
+"Run Dev Hidden":
+  command: "pnpm tauri dev"
+  detail: "Default for agent testing. Inspect the hidden app with ce-desktop-tools MCP. Reuse either active dev task."
+  options:
+    env:
+      CE_DESKTOP_TOOLS_DEV_HIDDEN: "1"
+  presentation:
+    reveal: silent
+  isBackground: true
+  readyPattern: "Finished .*dev.* profile"
+  mcpServer: "ce-desktop-tools"
+
 "Run Dev":
   command: "pnpm tauri dev"
   color: "#cef413"
