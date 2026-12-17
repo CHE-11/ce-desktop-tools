@@ -1600,9 +1600,16 @@ pub fn run() {
 
             let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", "Pause expansion", true, None::<&str>)?;
+            #[cfg(windows)]
+            let restart = MenuItem::with_id(
+                app, "restart-expansion", "Restart expansion", true, None::<&str>,
+            )?;
             let awake = MenuItem::with_id(app, "stay-awake", "Stay awake: on", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &pause, &awake, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &pause])?;
+            #[cfg(windows)]
+            menu.append(&restart)?;
+            menu.append_items(&[&awake, &quit])?;
             if let Some(expansion) = app.try_state::<Expansion>() {
                 expansion.set_pause_item(pause);
             }
@@ -1628,6 +1635,8 @@ pub fn run() {
                             expansion.toggle_enabled();
                         }
                     }
+                    #[cfg(windows)]
+                    "restart-expansion" => expansion::restart_hook(),
                     "stay-awake" => {
                         if let Err(error) = stay_awake::toggle(app) {
                             eprintln!("ce-desktop-tools Stay Awake did not change: {error}");

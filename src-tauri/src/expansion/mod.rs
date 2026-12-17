@@ -18,6 +18,8 @@ fn unlock_limit(app: &AppHandle) -> Duration {
     Duration::from_secs(u64::from(minutes).saturating_mul(60))
 }
 
+#[cfg(windows)]
+pub use hook::restart_hook;
 use hook::{HookHealth, HookState};
 pub use store::Snippet;
 

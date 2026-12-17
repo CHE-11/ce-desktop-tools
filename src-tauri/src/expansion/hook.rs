@@ -262,6 +262,7 @@ impl HookState {
 #[cfg_attr(not(windows), allow(dead_code))]
 enum Rehook {
     Start,
+    Manual,
     Session,
     Resume,
     Missing,
@@ -273,6 +274,7 @@ impl Rehook {
     fn name(self) -> &'static str {
         match self {
             Rehook::Start => "start",
+            Rehook::Manual => "manual",
             Rehook::Session => "session",
             Rehook::Resume => "resume",
             Rehook::Missing => "missing",
@@ -331,6 +333,8 @@ pub fn stop(_state: &HookState) {}
 const INJECT_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 #[cfg(windows)]
 const REHOOK_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 2;
+#[cfg(windows)]
+const MANUAL_REHOOK_MESSAGE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 3;
 #[cfg(windows)]
 const TIMER_ID: usize = 1;
 /// Longer than a pause while Shift is held, shorter than leaving the machine.
@@ -593,6 +597,9 @@ fn hook_needs_reinstall(
         PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, WM_POWERBROADCAST, WM_TIMER,
         WM_WTSSESSION_CHANGE, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_UNLOCK,
     };
+    if message == MANUAL_REHOOK_MESSAGE {
+        return Some(Rehook::Manual);
+    }
     if message == REHOOK_MESSAGE {
         return Some(Rehook::Resume);
     }
@@ -694,13 +701,18 @@ unsafe extern "system" fn on_resume(
 ) -> u32 {
     use windows::Win32::UI::WindowsAndMessaging::{PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND};
     if kind == PBT_APMRESUMEAUTOMATIC || kind == PBT_APMRESUMESUSPEND {
-        post_rehook();
+        post_rehook(REHOOK_MESSAGE);
     }
     0
 }
 
 #[cfg(windows)]
-fn post_rehook() {
+pub fn restart_hook() {
+    post_rehook(MANUAL_REHOOK_MESSAGE);
+}
+
+#[cfg(windows)]
+fn post_rehook(message: u32) {
     let Some(state) = STATE.get() else {
         return;
     };
@@ -711,7 +723,9 @@ fn post_rehook() {
     unsafe {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
-        let _ = PostThreadMessageW(thread_id, REHOOK_MESSAGE, WPARAM(0), LPARAM(0));
+        if let Err(error) = PostThreadMessageW(thread_id, message, WPARAM(0), LPARAM(0)) {
+            eprintln!("ce-desktop-tools could not request expansion restart: {error}");
+        }
     }
 }
 
@@ -1857,6 +1871,12 @@ mod tests {
             PBT_APMRESUMEAUTOMATIC, WM_KEYDOWN, WM_POWERBROADCAST, WM_TIMER, WM_WTSSESSION_CHANGE,
             WTS_CONSOLE_CONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
         };
+        for hook_up in [true, false] {
+            assert_eq!(
+                hook_needs_reinstall(super::MANUAL_REHOOK_MESSAGE, 0, hook_up, false, false),
+                Some(Rehook::Manual)
+            );
+        }
         assert_eq!(hook_needs_reinstall(WM_TIMER, 1, true, false, false), None);
         assert_eq!(
             hook_needs_reinstall(WM_TIMER, 1, false, false, false),
