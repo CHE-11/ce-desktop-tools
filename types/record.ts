@@ -13,7 +13,7 @@ export type RecordDrawTool = "pen" | "arrow" | "rectangle" | "highlighter" | "er
 export type RecordSettings = {
   enabled: boolean;
   hotkey: string;
-  /** Empty means Videos\CE Desktop Tools. */
+  /** Empty uses recordings in Settings Sync, or the Videos default without sync. */
   folder: string;
   microphone: boolean;
   systemAudio: boolean;

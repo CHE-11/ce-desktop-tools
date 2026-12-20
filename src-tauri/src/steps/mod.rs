@@ -44,7 +44,7 @@ const DEFAULT_EXCLUDED: &[&str] = &[
 ];
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static SETTINGS: Mutex<Option<StepsFile>> = Mutex::new(None);
+static SETTINGS: Mutex<Option<StepsState>> = Mutex::new(None);
 static SESSION: Mutex<Option<Live>> = Mutex::new(None);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
@@ -53,7 +53,7 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 pub struct StepsFile {
     pub enabled: bool,
     pub hotkey: String,
-    /// Where sessions are saved. Empty means `Documents\CE Desktop Tools\Steps`.
+    /// Empty uses steps-recorder in Settings Sync, or the Documents default without sync.
     pub folder: String,
     /// `monitor` (the screen under the action) or `window` (the window that was used).
     pub scope: String,
@@ -163,7 +163,7 @@ impl Steps {
     }
 
     pub fn state(&self) -> StepsState {
-        state_of(settings())
+        current_state()
     }
 
     pub fn save(&self, mut next: StepsFile) -> Result<StepsState, String> {
@@ -173,9 +173,9 @@ impl Steps {
             crate::hotkeys::check_free(HotkeyId::Steps, &next.hotkey)?;
         }
         let saved = crate::app_settings::save_steps(&self.app, next)?;
-        self.apply(saved.clone());
-        let _ = self.app.emit("steps-settings", &saved);
-        Ok(state_of(saved))
+        let state = self.apply(saved);
+        let _ = self.app.emit("steps-settings", &state.settings);
+        Ok(state)
     }
 
     pub fn reload(&self) {
@@ -184,40 +184,46 @@ impl Steps {
         self.apply(file);
     }
 
-    fn apply(&self, file: StepsFile) {
+    fn apply(&self, file: StepsFile) -> StepsState {
         crate::hotkeys::publish(HotkeyId::Steps, file.enabled, &file.hotkey);
+        let sync = crate::app_settings::settings_folder(&self.app).unwrap_or_default();
+        let state = state_of(file, &sync);
         if let Ok(mut slot) = SETTINGS.lock() {
-            *slot = Some(file);
+            *slot = Some(state.clone());
         }
+        state
     }
 }
 
 fn settings() -> StepsFile {
+    current_state().settings
+}
+
+fn current_state() -> StepsState {
     SETTINGS
         .lock()
         .ok()
         .and_then(|slot| slot.clone())
-        .unwrap_or_default()
+        .unwrap_or_else(|| state_of(StepsFile::default(), ""))
 }
 
-fn state_of(settings: StepsFile) -> StepsState {
-    StepsState {
-        folder: folder_of(&settings).to_string_lossy().into_owned(),
-        settings,
-    }
-}
-
-fn folder_of(settings: &StepsFile) -> PathBuf {
-    if settings.folder.is_empty() {
-        library::default_root()
-    } else {
+fn state_of(settings: StepsFile, sync: &str) -> StepsState {
+    let folder = if !settings.folder.is_empty() {
         PathBuf::from(&settings.folder)
+    } else if !sync.is_empty() {
+        PathBuf::from(sync).join("steps-recorder")
+    } else {
+        library::default_root()
+    };
+    StepsState {
+        folder: folder.to_string_lossy().into_owned(),
+        settings,
     }
 }
 
 /// The folder sessions are saved to and read from.
 pub fn folder() -> PathBuf {
-    folder_of(&settings())
+    PathBuf::from(current_state().folder)
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -625,6 +631,23 @@ fn idle_status() -> StepsStatus {
 #[cfg(test)]
 mod tests {
     use super::{DEFAULT_HOTKEY, StepsFile};
+
+    #[test]
+    fn session_folder_follows_sync_unless_overridden() {
+        let state = super::state_of(StepsFile::default(), "sync");
+        assert_eq!(
+            super::PathBuf::from(state.folder),
+            super::PathBuf::from("sync").join("steps-recorder")
+        );
+        assert!(state.settings.folder.is_empty());
+        let mut custom = state.settings;
+        custom.folder = "custom".into();
+        assert_eq!(super::state_of(custom, "sync").folder, "custom");
+        assert_eq!(
+            super::state_of(StepsFile::default(), "").folder,
+            super::library::default_root().to_string_lossy()
+        );
+    }
 
     #[test]
     fn an_empty_section_gets_the_defaults() {

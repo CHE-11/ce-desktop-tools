@@ -46,7 +46,7 @@ const PAUSED: u8 = 3;
 const FAILED: u8 = 4;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static SETTINGS: Mutex<Option<RecordFile>> = Mutex::new(None);
+static SETTINGS: Mutex<Option<RecordState>> = Mutex::new(None);
 static PICKING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,7 +54,7 @@ static PICKING: AtomicBool = AtomicBool::new(false);
 pub struct RecordFile {
     pub enabled: bool,
     pub hotkey: String,
-    /// Where takes are saved. Empty means `Videos\CE Desktop Tools`.
+    /// Empty uses recordings in Settings Sync, or the Videos default without sync.
     pub folder: String,
     pub microphone: bool,
     pub system_audio: bool,
@@ -146,7 +146,7 @@ impl Record {
     }
 
     pub fn state(&self) -> RecordState {
-        state_of(settings())
+        current_state()
     }
 
     pub fn save(&self, mut next: RecordFile) -> Result<RecordState, String> {
@@ -156,9 +156,9 @@ impl Record {
             crate::hotkeys::check_free(HotkeyId::Record, &next.hotkey)?;
         }
         let saved = crate::app_settings::save_record(&self.app, next)?;
-        self.apply(saved.clone());
-        let _ = self.app.emit("record-settings", &saved);
-        Ok(state_of(saved))
+        let state = self.apply(saved);
+        let _ = self.app.emit("record-settings", &state.settings);
+        Ok(state)
     }
 
     pub fn reload(&self) {
@@ -167,40 +167,46 @@ impl Record {
         self.apply(file);
     }
 
-    fn apply(&self, file: RecordFile) {
+    fn apply(&self, file: RecordFile) -> RecordState {
         crate::hotkeys::publish(HotkeyId::Record, file.enabled, &file.hotkey);
+        let sync = crate::app_settings::settings_folder(&self.app).unwrap_or_default();
+        let state = state_of(file, &sync);
         if let Ok(mut slot) = SETTINGS.lock() {
-            *slot = Some(file);
+            *slot = Some(state.clone());
         }
+        state
     }
 }
 
 fn settings() -> RecordFile {
+    current_state().settings
+}
+
+fn current_state() -> RecordState {
     SETTINGS
         .lock()
         .ok()
         .and_then(|slot| slot.clone())
-        .unwrap_or_default()
+        .unwrap_or_else(|| state_of(RecordFile::default(), ""))
 }
 
-fn state_of(settings: RecordFile) -> RecordState {
-    RecordState {
-        folder: folder_of(&settings).to_string_lossy().into_owned(),
-        settings,
-    }
-}
-
-fn folder_of(settings: &RecordFile) -> PathBuf {
-    if settings.folder.is_empty() {
-        library::default_root()
-    } else {
+fn state_of(settings: RecordFile, sync: &str) -> RecordState {
+    let folder = if !settings.folder.is_empty() {
         PathBuf::from(&settings.folder)
+    } else if !sync.is_empty() {
+        PathBuf::from(sync).join("recordings")
+    } else {
+        library::default_root()
+    };
+    RecordState {
+        folder: folder.to_string_lossy().into_owned(),
+        settings,
     }
 }
 
 /// The folder takes are saved to and read from.
 pub fn folder() -> PathBuf {
-    folder_of(&settings())
+    PathBuf::from(current_state().folder)
 }
 
 /// The hotkey stops a running take, or starts one with the saved options.
@@ -1137,7 +1143,8 @@ fn run(app: AppHandle, control: Arc<Control>, countdown: bool, device_id: String
     };
     *control.path.lock().expect("path") = Some(entry.video_path.clone());
     *control.error.lock().expect("error") = None;
-    library::insert(&app, entry.clone());
+    // Keep the catalog beside the video even if Settings Sync changed mid-take.
+    library::insert(&control.dir, entry.clone());
     overlay::close(&app);
     *LAST.lock().expect("recording") = Some(Ok(entry));
     clear_session(&control);
@@ -1234,6 +1241,23 @@ fn clear_session(control: &Arc<Control>) {
 #[cfg(test)]
 mod tests {
     use super::{RecordFile, output_size};
+
+    #[test]
+    fn recordings_follow_sync_unless_overridden() {
+        let state = super::state_of(RecordFile::default(), "sync");
+        assert_eq!(
+            super::PathBuf::from(state.folder),
+            super::PathBuf::from("sync").join("recordings")
+        );
+        assert!(state.settings.folder.is_empty());
+        let mut custom = state.settings;
+        custom.folder = "custom".into();
+        assert_eq!(super::state_of(custom, "sync").folder, "custom");
+        assert_eq!(
+            super::state_of(RecordFile::default(), "").folder,
+            super::library::default_root().to_string_lossy()
+        );
+    }
 
     #[test]
     fn a_4k_frame_fits_on_a_1440p_long_side() {

@@ -72,7 +72,7 @@ pub struct RecordingUpdate {
     pub camera: Option<CameraLayout>,
 }
 
-/// The Record folder setting, or `Videos\CE Desktop Tools` when it is empty.
+/// The resolved Record folder shared with the settings panel.
 pub fn root(_app: &AppHandle) -> PathBuf {
     super::folder()
 }
@@ -145,27 +145,41 @@ pub fn camera_file(dir: &Path) -> PathBuf {
     dir.join("camera.webm")
 }
 
+// A synced catalog may contain absolute paths from a different computer.
+fn local_entry(root: &Path, mut item: RecordingEntry) -> Option<RecordingEntry> {
+    if !safe_id(&item.id) {
+        return None;
+    }
+    let dir = root.join(&item.id);
+    item.video_path = video_file(&dir).to_string_lossy().into_owned();
+    if !item.camera_path.is_empty() {
+        item.camera_path = camera_file(&dir).to_string_lossy().into_owned();
+    }
+    Some(item)
+}
+
 pub fn list(app: &AppHandle) -> Vec<RecordingEntry> {
-    load(app)
+    let root = root(app);
+    load(&root)
         .items
         .into_iter()
-        .filter(|item| {
-            Path::new(&item.video_path).is_file()
-                || file_in(app, &item.id, "video.mp4").is_some_and(|path| path.is_file())
-        })
+        .filter_map(|item| local_entry(&root, item))
+        .filter(|item| Path::new(&item.video_path).is_file())
         .collect()
 }
 
-pub fn insert(app: &AppHandle, entry: RecordingEntry) {
-    mutate(app, |catalog| {
+pub fn insert(dir: &Path, entry: RecordingEntry) {
+    let root = dir.parent().expect("recording directory has a library root");
+    mutate(root, |catalog| {
         catalog.items.retain(|item| item.id != entry.id);
         catalog.items.insert(0, entry);
     });
 }
 
 pub fn update(app: &AppHandle, patch: RecordingUpdate) -> Result<RecordingEntry, String> {
+    let root = root(app);
     let mut updated = None;
-    mutate(app, |catalog| {
+    mutate(&root, |catalog| {
         let Some(item) = catalog.items.iter_mut().find(|item| item.id == patch.id) else {
             return;
         };
@@ -189,30 +203,25 @@ pub fn update(app: &AppHandle, patch: RecordingUpdate) -> Result<RecordingEntry,
         }
         updated = Some(item.clone());
     });
-    updated.ok_or_else(|| "That recording is no longer here.".into())
+    updated
+        .and_then(|item| local_entry(&root, item))
+        .ok_or_else(|| "That recording is no longer here.".into())
 }
 
 pub fn delete(app: &AppHandle, id: &str) -> Result<(), String> {
     if !safe_id(id) {
         return Err("That recording is no longer here.".into());
     }
-    let mut folder = None;
-    mutate(app, |catalog| {
+    let root = root(app);
+    let mut removed = false;
+    mutate(&root, |catalog| {
         if let Some(index) = catalog.items.iter().position(|item| item.id == id) {
-            let item = catalog.items.remove(index);
-            folder = Some(
-                PathBuf::from(item.video_path)
-                    .parent()
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| root(app).join(id)),
-            );
+            catalog.items.remove(index);
+            removed = true;
         }
     });
-    if let Some(folder) = folder {
-        let root = root(app);
-        if folder.starts_with(&root) {
-            let _ = fs::remove_dir_all(folder);
-        }
+    if removed {
+        let _ = fs::remove_dir_all(root.join(id));
     }
     Ok(())
 }
@@ -281,21 +290,17 @@ pub fn finish_export() -> Result<(), String> {
     Ok(())
 }
 
-fn load(app: &AppHandle) -> Catalog {
+fn load(root: &Path) -> Catalog {
     let _guard = CATALOG.lock().expect("recordings");
-    read_json(&catalog_path(app))
+    read_json(&root.join("recordings.json"))
 }
 
-fn mutate(app: &AppHandle, change: impl FnOnce(&mut Catalog)) {
+fn mutate(root: &Path, change: impl FnOnce(&mut Catalog)) {
     let _guard = CATALOG.lock().expect("recordings");
-    let path = catalog_path(app);
+    let path = root.join("recordings.json");
     let mut catalog: Catalog = read_json(&path);
     change(&mut catalog);
     let _ = write_json(&path, &catalog);
-}
-
-fn catalog_path(app: &AppHandle) -> PathBuf {
-    root(app).join("recordings.json")
 }
 
 fn file_in(app: &AppHandle, id: &str, name: &str) -> Option<PathBuf> {
@@ -458,6 +463,26 @@ fn cors<R: std::io::Read>(response: Response<R>) -> Response<R> {
 #[cfg(test)]
 mod tests {
     use super::{Catalog, RecordingEntry, safe_id};
+
+    #[test]
+    fn synced_media_uses_the_current_library() {
+        let root = std::path::Path::new("sync").join("recordings");
+        let entry = RecordingEntry {
+            id: "ab12".into(),
+            video_path: "old/ab12/video.mp4".into(),
+            camera_path: "old/ab12/camera.webm".into(),
+            ..Default::default()
+        };
+        let mut item = super::local_entry(&root, entry).unwrap();
+        let dir = root.join("ab12");
+        assert_eq!(item.video_path, dir.join("video.mp4").to_string_lossy());
+        assert_eq!(item.camera_path, dir.join("camera.webm").to_string_lossy());
+        item.camera_path.clear();
+        let mut item = super::local_entry(&root, item).unwrap();
+        assert!(item.camera_path.is_empty());
+        item.id = "../outside".into();
+        assert!(super::local_entry(&root, item).is_none());
+    }
 
     #[test]
     fn an_older_catalog_keeps_missing_fields() {

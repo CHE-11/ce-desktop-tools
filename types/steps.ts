@@ -9,7 +9,7 @@ export type StepsControlsMode = "pill" | "comment" | "hidden";
 export type StepsSettings = {
   enabled: boolean;
   hotkey: string;
-  /** Empty means Documents\CE Desktop Tools\Steps. */
+  /** Empty uses steps-recorder in Settings Sync, or the Documents default without sync. */
   folder: string;
   /** What each screenshot shows: the whole screen or only the window that was used. */
   scope: StepsScope;
