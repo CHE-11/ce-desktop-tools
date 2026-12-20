@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "ce-git": {
+    "ce-desktop-tools": {
       "command": "node",
       "args": [
         "mcp/dev-server.mjs"
