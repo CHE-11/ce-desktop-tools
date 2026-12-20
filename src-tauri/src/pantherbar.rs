@@ -2158,8 +2158,8 @@ mod tests {
             Some("https://example.com/docs".into())
         );
         assert_eq!(
-            link_target("http://localhost:1420"),
-            Some("http://localhost:1420".into())
+            link_target("http://localhost:1423"),
+            Some("http://localhost:1423".into())
         );
         assert!(!looks_like_url("hello"));
         assert!(!looks_like_url("not a url"));
