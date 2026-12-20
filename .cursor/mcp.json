@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "ce-desktop-tools": {
-      "command": "node",
-      "args": ["${workspaceFolder}/mcp/dev-server.mjs"]
-    }
-  }
-}

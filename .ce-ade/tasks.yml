@@ -26,8 +26,6 @@
     kind: build
     isDefault: true
   color: "#c49816"
-  presentation:
-    close: true
 
 "Build":
   command: "pnpm build:exe"
