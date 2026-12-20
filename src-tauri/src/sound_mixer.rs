@@ -18,6 +18,7 @@ pub struct SoundDevice {
     pub id: String,
     pub name: String,
     pub flow: String,
+    pub peak: Option<f32>,
     pub volume: u8,
     pub muted: bool,
     #[serde(rename = "default")]
@@ -263,6 +264,8 @@ fn read_flow(
     default_id: Option<&str>,
 ) -> Result<Vec<SoundDevice>, String> {
     use windows::Win32::Media::Audio::DEVICE_STATE_ACTIVE;
+    use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+    use windows::Win32::System::Com::CLSCTX_ALL;
 
     let collection = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }
         .map_err(|error| format!("Couldn't list sound devices: {error}"))?;
@@ -282,6 +285,13 @@ fn read_flow(
         let level = unsafe { volume.GetMasterVolumeLevelScalar() }.unwrap_or(0.0);
         let muted = mute_flag(unsafe { volume.GetMute() });
         devices.push(SoundDevice {
+            peak: if flow_name == "capture" {
+                unsafe { device.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }
+                    .and_then(|meter| unsafe { meter.GetPeakValue() })
+                    .ok()
+            } else {
+                None
+            },
             name: endpoint_name(&device).unwrap_or_else(|| id.clone()),
             is_default: default_id.is_some_and(|chosen| chosen == id),
             id,

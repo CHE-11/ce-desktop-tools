@@ -4,6 +4,8 @@ export type SoundDevice = {
   id: string;
   name: string;
   flow: SoundFlow;
+  /** Windows input peak from 0 to 1, or null when unavailable. */
+  peak: number | null;
   volume: number;
   muted: boolean;
   default: boolean;

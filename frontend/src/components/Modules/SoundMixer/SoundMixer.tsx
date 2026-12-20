@@ -468,7 +468,40 @@ function DeviceRow({ device, patch, busyDefault, onVolume, onVolumeCommit, onMut
           onCommit={(volume) => onVolumeCommit("device", device.id, "", volume)}
         />
       </div>
+      {device.flow === "capture" && (
+        <InputMeter base={base} device={device} muted={level.muted} />
+      )}
     </li>
+  );
+}
+
+function InputMeter({ base, device, muted }: { base: string; device: SoundDevice; muted: boolean }) {
+  const peak = muted ? 0 : device.peak;
+  const db = peak && peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+  const width = Math.min(100, Math.max(0, ((db + 60) / 60) * 100));
+  const label = muted ? "Muted" : peak == null ? "Unavailable" : peak === 0 ? "No signal" : `${Math.round(db)} dBFS`;
+
+  return (
+    <div id={`${base}-input`} className="ml-7 flex items-center gap-2 text-xs text-zinc-400">
+      <span id={`${base}-input-label`}>Input peak</span>
+      <div
+        id={`${base}-peak`}
+        className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800"
+        role="meter"
+        aria-label={`${device.name} input peak`}
+        aria-valuemin={-60}
+        aria-valuemax={0}
+        aria-valuenow={Math.max(-60, Math.min(0, Math.round(db)))}
+        aria-valuetext={label}
+      >
+        <div
+          id={`${base}-peak-fill`}
+          className={cn("h-full rounded-full transition-[width] duration-150", db >= -1 ? "bg-red-400" : db >= -6 ? "bg-amber-400" : "bg-emerald-400")}
+          style={{ width: `${width}%` }}
+        />
+      </div>
+      <span id={`${base}-peak-value`} className="w-20 text-right tabular-nums">{label}</span>
+    </div>
   );
 }
 
