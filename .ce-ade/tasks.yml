@@ -20,23 +20,12 @@
   isBackground: true
   readyPattern: "ce-desktop-tools\\.exe|Finished .*dev.* profile"
 
-"Bump":
-  command: "node scripts/bump-version.mjs"
-  group:
-    kind: build
-    isDefault: true
-  color: "#c49816"
-
 "Build":
   command: "pnpm build:exe"
   group:
     kind: build
     isDefault: true
   color: "#35f835"
-
-"Publish":
-  command: "pnpm publish:exe"
-  color: "#c084fc"
 
 "Cargo Audit":
   command: 'cargo audit --file "${workspaceFolder}/src-tauri/Cargo.lock"'
@@ -59,3 +48,10 @@
   color: "#ff0202"
   presentation:
     close: true
+
+"Bump":
+  command: "node scripts/bump-version.mjs"
+  group:
+    kind: build
+    isDefault: true
+  color: "#c49816"
