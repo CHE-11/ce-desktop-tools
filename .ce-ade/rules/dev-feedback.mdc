@@ -5,6 +5,8 @@ alwaysApply: true
 
 # Dev feedback
 
+The debug MCP bridge listens on 127.0.0.1:1426.
+
 Use the `ce-desktop-tools` MCP tools with **Run Dev Hidden** or **Run Dev** to check UI work:
 
 - `app_status` — whether the debug window is up, and how old the snapshot is

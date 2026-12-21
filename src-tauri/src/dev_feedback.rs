@@ -16,9 +16,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 #[cfg(debug_assertions)]
-const FIRST_PORT: u16 = 47321;
+const FEEDBACK_PORT: u16 = 1426;
 #[cfg(debug_assertions)]
-const PORT_ATTEMPTS: u16 = 10;
 const MAX_SNAPSHOT_BYTES: usize = 512 * 1024;
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const EMPTY_BODY: &str = r#"{"ready":false}"#;
@@ -146,23 +145,15 @@ pub fn dev_feedback_push(
 #[cfg(debug_assertions)]
 fn bind_and_serve(feedback: Arc<DevFeedback>) -> Result<(), String> {
     let token = random_token();
-    let mut last_error = String::from("no port was free");
-    for offset in 0..PORT_ATTEMPTS {
-        let port = FIRST_PORT + offset;
-        match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
-            Ok(listener) => {
-                write_port_file(&port_file_path(), port, &token, std::process::id())?;
-                BOUND.store(true, Ordering::SeqCst);
-                std::thread::Builder::new()
-                    .name("ce-desktop-tools-dev-feedback".into())
-                    .spawn(move || accept_loop(listener, feedback, token))
-                    .map_err(|error| error.to_string())?;
-                return Ok(());
-            }
-            Err(error) => last_error = error.to_string(),
-        }
-    }
-    Err(format!("Couldn't open the dev feedback port: {last_error}"))
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, FEEDBACK_PORT))
+        .map_err(|error| format!("Could not bind dev feedback port {FEEDBACK_PORT}: {error}"))?;
+    write_port_file(&port_file_path(), FEEDBACK_PORT, &token, std::process::id())?;
+    BOUND.store(true, Ordering::SeqCst);
+    std::thread::Builder::new()
+        .name("ce-desktop-tools-dev-feedback".into())
+        .spawn(move || accept_loop(listener, feedback, token))
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 #[cfg(debug_assertions)]
@@ -505,9 +496,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ce-desktop-tools-dev.json");
-        write_port_file(&path, 47321, "abc", 42).unwrap();
+        write_port_file(&path, FEEDBACK_PORT, "abc", 42).unwrap();
         let stored: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(stored["port"], 47321);
+        assert_eq!(stored["port"], FEEDBACK_PORT);
         assert_eq!(stored["token"], "abc");
         assert_eq!(stored["pid"], 42);
         let _ = std::fs::remove_dir_all(&dir);

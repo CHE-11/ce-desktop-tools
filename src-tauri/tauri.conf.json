@@ -5,7 +5,7 @@
   "identifier": "com.ce.desktop-tools",
   "build": {
     "beforeDevCommand": "pnpm dev",
-    "devUrl": "http://localhost:1423",
+    "devUrl": "http://localhost:1425",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../frontend/dist"
   },
