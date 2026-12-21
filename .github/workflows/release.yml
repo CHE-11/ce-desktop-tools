@@ -89,6 +89,10 @@ jobs:
         run: |
           if (!$env:SIGNING_KEY) { throw "Set the TAURI_SIGNING_PRIVATE_KEY Actions secret." }
 
+      - name: Generate release notes
+        id: notes
+        run: node scripts/release-notes.mjs --github-output
+
       - name: Build NSIS installer and publish release
         uses: tauri-apps/tauri-action@v1
         env:
@@ -100,6 +104,7 @@ jobs:
           args: --bundles nsis
           tagName: ${{ steps.version.outputs.tag }}
           releaseName: ce-desktop-tools ${{ steps.version.outputs.tag }}
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           uploadUpdaterSignatures: true
           uploadUpdaterJson: true
