@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties, type
 import type { TerminalScriptExtension } from "../../../../../types/app";
 import { cn } from "../../../lib/cn";
 import { highlightScript, type ScriptTokenKind } from "./script-highlight";
+import { toggleScriptComment } from "./script-comment";
 
 const TOKEN_CLASS: Record<ScriptTokenKind, string> = {
   text: "text-zinc-100",
@@ -128,6 +129,22 @@ export function ScriptEditor({ id, value, extension, placeholder, onChange }: Pr
         autoCorrect="off"
         wrap="soft"
         value={value}
+        aria-keyshortcuts="Control+/"
+        onKeyDown={(event) => {
+          if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ||
+              (event.key !== "/" && event.code !== "Slash") || event.nativeEvent.isComposing) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          const area = event.currentTarget;
+          const direction = area.selectionDirection;
+          const edit = toggleScriptComment(area.value, area.selectionStart, area.selectionEnd, extension);
+          area.setRangeText(edit.text, edit.start, edit.end);
+          area.setSelectionRange(edit.anchor, edit.focus, direction);
+          onChange(area.value);
+        }}
         onChange={(event) => onChange(event.target.value)}
         onScroll={syncScroll}
       />

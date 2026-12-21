@@ -254,14 +254,6 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
     openEditor(script);
   }
 
-  function save() {
-    if (!selected) {
-      return;
-    }
-    onSave(flushDraft());
-    setDirty(false);
-  }
-
   function remove(id: string) {
     const source = dirty && selected && selected.id !== id ? flushDraft() : scripts;
     const remaining = source.filter((script) => script.id !== id);
@@ -357,32 +349,32 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
                   setDirty(true);
                 }}
               />
-              <div id="terminal-scripts-actions" className="flex items-center gap-1">
+              <div id="terminal-scripts-actions" className="flex flex-wrap items-center justify-end gap-1">
                 <Button id="terminal-scripts-close" variant="ghost" size="xs" title="Close editor" onClick={closeEditor}>
                   <X id="terminal-scripts-close-icon" className="size-3.5" aria-hidden="true" />
                   Close
                 </Button>
                 <Button
-                  id="terminal-scripts-save"
-                  variant="secondary"
-                  size="xs"
-                  className="ml-auto"
-                  disabled={!dirty}
-                  onClick={save}
-                >
-                  <Save id="terminal-scripts-save-icon" className="size-3.5" aria-hidden="true" />
-                  Save
-                </Button>
-                <Button
                   id="terminal-scripts-run"
                   variant="primary"
                   size="xs"
+                  className="ml-auto"
                   disabled={body.trim().length === 0}
                   title={`Run in ${extensionMeta.shell}`}
                   onClick={() => onRun(body, extension)}
                 >
                   <Play id="terminal-scripts-run-icon" className="size-3.5" aria-hidden="true" />
                   Run
+                </Button>
+                <Button
+                  id="terminal-scripts-save"
+                  variant="secondary"
+                  size="xs"
+                  disabled={body.trim().length === 0}
+                  onClick={closeEditor}
+                >
+                  <Save id="terminal-scripts-save-icon" className="size-3.5" aria-hidden="true" />
+                  Save and Close
                 </Button>
               </div>
             </div>
