@@ -107,6 +107,7 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
   const [extension, setExtension] = useState<TerminalScriptExtension>("ps1");
   const [body, setBody] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<ScriptSortKey>("name");
   const [sortDir, setSortDir] = useState<ScriptSortDir>("asc");
   const [width, setWidth] = useState(readScriptsWidth);
@@ -119,6 +120,10 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
     () => [...scripts].sort((a, b) => compareScripts(a, b, sortKey, sortDir)),
     [scripts, sortKey, sortDir],
   );
+  const query = search.trim().toLowerCase();
+  const visibleScripts = query
+    ? sorted.filter((script) => `${scriptName(script)}.${script.extension}`.toLowerCase().includes(query))
+    : sorted;
 
   const toggleSort = (key: ScriptSortKey) => {
     if (sortKey === key) {
@@ -389,6 +394,15 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
                 <Plus id="terminal-scripts-new-icon" className="size-3.5" aria-hidden="true" />
               </Button>
             </div>
+            <input
+              id="terminal-scripts-search"
+              type="search"
+              aria-label="Search scripts by name or extension"
+              placeholder="Search scripts…"
+              className="mx-2 mt-2 mb-1 h-7 min-w-0 shrink-0 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 outline-none focus:border-sky-500"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
             <div id="terminal-scripts-columns" className="flex items-center gap-0.5 border-b border-zinc-800 py-0.5 pl-3 pr-1.5">
               <div id="terminal-scripts-columns-fields" className="flex min-w-0 flex-1 items-center gap-1.5">
                 <ScriptSortHeader
@@ -413,12 +427,12 @@ export function ScriptsPanel({ scripts, onSave, onRun }: Props) {
               <span id="terminal-scripts-columns-actions" className="w-[2.625rem] shrink-0" aria-hidden="true" />
             </div>
             <ul id="terminal-scripts-list" className="min-h-0 flex-1 overflow-y-auto py-1">
-              {sorted.length === 0 ? (
+              {visibleScripts.length === 0 ? (
                 <li id="terminal-scripts-empty" className="px-3 py-6 text-center text-xs text-zinc-500">
-                  No scripts yet
+                  {scripts.length === 0 ? "No scripts yet" : "No matching scripts"}
                 </li>
               ) : (
-                sorted.map((script) => (
+                visibleScripts.map((script) => (
                   <li id={`terminal-script-item-${script.id}`} key={script.id} className="px-1">
                     <div
                       id={`terminal-script-row-${script.id}`}
