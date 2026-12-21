@@ -17,7 +17,6 @@ use serde_json::Value;
 
 #[cfg(debug_assertions)]
 const FEEDBACK_PORT: u16 = 1426;
-#[cfg(debug_assertions)]
 const MAX_SNAPSHOT_BYTES: usize = 512 * 1024;
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const EMPTY_BODY: &str = r#"{"ready":false}"#;
