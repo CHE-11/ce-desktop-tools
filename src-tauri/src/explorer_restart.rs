@@ -109,6 +109,10 @@ fn wait_for_explorer(limit: Duration) -> Result<bool, String> {
 fn start_explorer() -> Result<(), String> {
     let windows = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
     let path = std::path::Path::new(&windows).join("explorer.exe");
+    // As a child, the whole desktop would count as part of this app.
+    if crate::detached::start(&path).is_ok() {
+        return Ok(());
+    }
     std::process::Command::new(path)
         .spawn()
         .map(|_| ())

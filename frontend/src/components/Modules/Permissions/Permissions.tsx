@@ -114,7 +114,9 @@ export function Permissions() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void refreshList().catch(() => undefined);
+      if (document.visibilityState === "visible") {
+        void refreshList().catch(() => undefined);
+      }
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [refreshList]);

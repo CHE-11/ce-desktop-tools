@@ -1,11 +1,12 @@
 //! Start menu apps for the launcher.
 //!
 //! `Get-StartApps` lists desktop shortcuts and Store apps with one AppID each.
-//! The list is cached and refreshed in the background, because PowerShell
-//! takes about a second to answer.
+//! The list is cached, because PowerShell takes about a second to answer. It is
+//! read at startup, and again in the background when the launcher opens with an
+//! old list. Nothing runs while the launcher is not in use.
 
-use std::sync::RwLock;
-use std::time::Duration;
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_secs(10 * 60);
 const SCRIPT: &str = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
@@ -18,16 +19,29 @@ pub struct AppEntry {
 }
 
 static APPS: RwLock<Vec<AppEntry>> = RwLock::new(Vec::new());
+static LAST_REFRESH: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn start_indexing() {
+    refresh_if_old();
+}
+
+pub fn refresh_if_old() {
+    {
+        let mut last = LAST_REFRESH
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !is_old(*last, Instant::now()) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
     let _ = std::thread::Builder::new()
         .name("launcher-apps".into())
-        .spawn(|| {
-            loop {
-                refresh();
-                std::thread::sleep(REFRESH);
-            }
-        });
+        .spawn(refresh);
+}
+
+fn is_old(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.duration_since(last) >= REFRESH)
 }
 
 pub fn refresh() {
@@ -106,7 +120,15 @@ fn parse(json: &str) -> Vec<AppEntry> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppEntry, parse};
+    use super::{AppEntry, REFRESH, is_old, parse};
+
+    #[test]
+    fn the_list_is_read_again_only_once_it_is_old() {
+        let start = std::time::Instant::now();
+        assert!(is_old(None, start));
+        assert!(!is_old(Some(start), start));
+        assert!(is_old(Some(start), start + REFRESH));
+    }
 
     #[test]
     fn reads_a_list_or_a_single_app() {

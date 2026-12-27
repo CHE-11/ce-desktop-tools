@@ -813,6 +813,10 @@ pub fn finish_export() -> Result<(), String> {
     library::finish_export()
 }
 
+pub fn exporting() -> bool {
+    library::exporting()
+}
+
 fn with_control<T>(change: impl FnOnce(&Control) -> T) -> Result<T, String> {
     let session = SESSION.lock().expect("recording");
     let live = session.as_ref().ok_or("No recording is running.")?;

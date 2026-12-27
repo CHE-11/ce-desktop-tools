@@ -392,7 +392,13 @@ impl FolderRules {
     fn settle_loop(&self, events: Receiver<PathBuf>) {
         let mut pending: HashMap<PathBuf, (Instant, Instant)> = HashMap::new();
         loop {
-            match events.recv_timeout(Duration::from_millis(500)) {
+            // With no file settling there is nothing to time, so wait for the next one.
+            let next = if pending.is_empty() {
+                events.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                events.recv_timeout(Duration::from_millis(500))
+            };
+            match next {
                 Ok(path) => {
                     let now = Instant::now();
                     pending
@@ -1191,10 +1197,11 @@ fn prepare(file: RulesFile) -> Result<RulesFile, String> {
 mod tests {
     use super::{
         Rule, RuleMatch, RuleStep, RulesFile, WatchedFolder, action_notice, apply_chain, entry,
-        matches, normalize, numbered, prepare, rename_to, wildcard,
+        matches, normalize, numbered, prepare, rename_to, same_path, wildcard,
     };
+    use notify::{Event, EventKind, RecursiveMode, Watcher};
     use std::path::Path;
-    use std::time::{Duration, SystemTime};
+    use std::time::{Duration, Instant, SystemTime};
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
         let directory = std::env::temp_dir().join(format!(
@@ -1218,6 +1225,55 @@ mod tests {
             }],
             ..Rule::default()
         }
+    }
+
+    /// A rule is found by the parent of the reported path, so that parent has
+    /// to match the folder however the folder was typed.
+    #[test]
+    fn a_new_file_is_reported_under_its_watched_folder() {
+        let directory = temp_dir("watch");
+        let typed = directory.display().to_string();
+        let mut spellings = vec![typed.clone()];
+        if cfg!(windows) {
+            spellings.push(typed.replace('\\', "/"));
+            spellings.push(format!("{typed}\\"));
+        }
+        for (index, folder) in spellings.iter().enumerate() {
+            let (sender, events) = std::sync::mpsc::channel();
+            let mut watcher =
+                notify::recommended_watcher(move |result: Result<Event, notify::Error>| {
+                    let _ = sender.send(result);
+                })
+                .unwrap();
+            watcher
+                .watch(Path::new(folder), RecursiveMode::NonRecursive)
+                .unwrap();
+            let name = format!("new-{index}.txt");
+            std::fs::write(directory.join(&name), b"x").unwrap();
+            let limit = Instant::now() + Duration::from_secs(10);
+            let found = loop {
+                let left = limit.saturating_duration_since(Instant::now());
+                let Ok(result) = events.recv_timeout(left) else {
+                    break None;
+                };
+                let event = result.unwrap();
+                if matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_))
+                    && let Some(path) = event
+                        .paths
+                        .into_iter()
+                        .find(|path| path.file_name().is_some_and(|found| found == name.as_str()))
+                {
+                    break Some(path);
+                }
+            };
+            let path = found.unwrap_or_else(|| panic!("{folder} reported nothing for {name}"));
+            assert!(
+                same_path(Path::new(folder), path.parent().unwrap()),
+                "{folder} reported {}",
+                path.display()
+            );
+        }
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

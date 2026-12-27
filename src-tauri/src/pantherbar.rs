@@ -999,6 +999,9 @@ static GESTURE: Mutex<Gesture> = Mutex::new(Gesture {
     last_down: None,
 });
 static HOOK_THREAD: AtomicU64 = AtomicU64::new(0);
+static MOUSE_WANTED: AtomicBool = AtomicBool::new(false);
+/// `WM_APP + 71`, posted to the hook thread when `MOUSE_WANTED` changes.
+const MOUSE_SYNC: u32 = 0x8000 + 71;
 static CHORD: Mutex<Option<Chord>> = Mutex::new(None);
 static HELD_KEY: AtomicU16 = AtomicU16::new(0);
 
@@ -1027,6 +1030,7 @@ impl Pantherbar {
         });
         let pantherbar = Self { inner };
         if listen {
+            pantherbar.inner.sync_mouse();
             pantherbar.start_hook();
         }
         Ok(pantherbar)
@@ -1064,6 +1068,7 @@ impl Pantherbar {
                 bump_epoch();
                 self.inner.hide();
             }
+            self.inner.sync_mouse();
         } else {
             bump_epoch();
             self.inner.hide();
@@ -1157,6 +1162,12 @@ fn hook_wanted(enabled: bool, hotkey: &str) -> bool {
     enabled || !hotkey.is_empty()
 }
 
+/// Windows calls a mouse hook for every pointer move, so the hotkey alone does
+/// not install one. The open bar needs it to close on a click elsewhere.
+fn mouse_wanted(enabled: bool, shown: bool) -> bool {
+    enabled || shown
+}
+
 fn popup_allowed(file: &PantherbarFile, from_hotkey: bool) -> bool {
     if from_hotkey {
         !file.hotkey.is_empty()
@@ -1207,6 +1218,13 @@ fn worker_loop(inner: std::sync::Arc<Inner>, rx: Receiver<Job>) {
 }
 
 impl Inner {
+    fn sync_mouse(&self) {
+        let wanted = mouse_wanted(lock_file(self).enabled, self.shown.load(Ordering::SeqCst));
+        if MOUSE_WANTED.swap(wanted, Ordering::SeqCst) != wanted {
+            post_mouse_sync();
+        }
+    }
+
     fn remember_foreground(&self) {
         if let Some((pid, exe)) = foreground_process() {
             if pid != std::process::id() && !exe.is_empty() {
@@ -1264,6 +1282,7 @@ impl Inner {
         let (width, height) = estimate(actions.len());
         let _ = self.app.emit("pantherbar-show", ShowPayload { actions });
         self.shown.store(true, Ordering::SeqCst);
+        self.sync_mouse();
         self.place(width, height);
     }
 
@@ -1301,6 +1320,7 @@ impl Inner {
 
     fn hide(&self) {
         self.shown.store(false, Ordering::SeqCst);
+        self.sync_mouse();
         if let Ok(mut rect) = BAR_RECT.lock() {
             *rect = None;
         }
@@ -1543,6 +1563,7 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
     .map_err(|error| format!("Couldn't open the Pantherbar window: {error}"))?;
     let _ = window.set_focusable(false);
     disarm_activation(&window);
+    crate::webview_rest::follow(&window);
     Ok(())
 }
 
@@ -1572,30 +1593,77 @@ fn post_quit(thread_id: u32) {
     }
 }
 
+fn post_mouse_sync() {
+    #[cfg(windows)]
+    {
+        let thread_id = HOOK_THREAD.load(Ordering::SeqCst);
+        // Before the thread is ready there is no one to tell. It reads the value when it starts.
+        if thread_id != 0 {
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                    thread_id as u32,
+                    MOUSE_SYNC,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                );
+            }
+        }
+    }
+}
+
+/// Installs or removes the mouse hook. Runs on the hook thread, which owns it.
+#[cfg(windows)]
+fn apply_mouse_hook(hook: &mut Option<windows::Win32::UI::WindowsAndMessaging::HHOOK>) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL,
+    };
+    let wanted = MOUSE_WANTED.load(Ordering::SeqCst);
+    if wanted && hook.is_none() {
+        *hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) }.ok();
+        if hook.is_none() {
+            eprintln!("ce-desktop-tools pantherbar mouse watch did not start");
+        }
+    } else if !wanted && let Some(active) = hook.take() {
+        unsafe {
+            let _ = UnhookWindowsHookEx(active);
+        }
+        // A press seen before the hook went away has no release to pair with.
+        GESTURE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .tracking = false;
+    }
+}
+
 fn run_hook() {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, GetMessageW, MSG, SetWindowsHookExW, TranslateMessage,
-            UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL,
-        };
-        let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) else {
-            eprintln!("ce-desktop-tools pantherbar did not start");
-            return;
+            DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW,
+            TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
         };
         let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0).ok();
         if keyboard.is_none() {
             eprintln!("ce-desktop-tools pantherbar hotkey did not start");
         }
+        // Posted messages are lost until the thread has a queue.
+        let mut message = MSG::default();
+        let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
         HOOK_THREAD.store(
             windows::Win32::System::Threading::GetCurrentThreadId() as u64,
             Ordering::SeqCst,
         );
-        let mut message = MSG::default();
+        // Read after the thread id is public, so a change is seen here or posted.
+        let mut mouse = None;
+        apply_mouse_hook(&mut mouse);
         loop {
             let status = GetMessageW(&mut message, None, 0, 0);
             if status.0 == 0 || status.0 == -1 {
                 break;
+            }
+            if message.hwnd.0.is_null() && message.message == MOUSE_SYNC {
+                apply_mouse_hook(&mut mouse);
+                continue;
             }
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -1603,7 +1671,9 @@ fn run_hook() {
         if let Some(keyboard) = keyboard {
             let _ = UnhookWindowsHookEx(keyboard);
         }
-        let _ = UnhookWindowsHookEx(hook);
+        if let Some(mouse) = mouse {
+            let _ = UnhookWindowsHookEx(mouse);
+        }
         HOOK_THREAD.store(0, Ordering::SeqCst);
     }
 }
@@ -2235,7 +2305,10 @@ mod tests {
 
     #[test]
     fn the_switch_gates_selection_and_a_hotkey_stays_armed() {
-        use super::{hook_wanted, popup_allowed};
+        use super::{hook_wanted, mouse_wanted, popup_allowed};
+        assert!(!mouse_wanted(false, false));
+        assert!(mouse_wanted(false, true));
+        assert!(mouse_wanted(true, false));
         assert!(!hook_wanted(false, ""));
         assert!(hook_wanted(true, ""));
         assert!(hook_wanted(false, "Ctrl+P"));

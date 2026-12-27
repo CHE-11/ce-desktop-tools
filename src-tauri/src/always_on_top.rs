@@ -1,8 +1,9 @@
 //! Always On Top for any app window.
 //!
 //! The hotkey pins or unpins the window in front. A worker thread owns a
-//! click-through layered border for each pinned window and follows it with a
-//! WinEvent hook. This app's own main window keeps using `window_pin`, which
+//! click-through layered border for each pinned window and follows it with
+//! WinEvent hooks. Those hear about every window on the desktop, including each
+//! cursor move, so they are only installed while something is pinned. This app's own main window keeps using `window_pin`, which
 //! draws its own purple frame and keeps the toolbar button in step.
 
 use std::collections::HashSet;
@@ -337,11 +338,11 @@ mod worker {
         EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
         EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GetClassNameW,
         GetMessageW, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT, HWND_NOTOPMOST, HWND_TOPMOST,
-        IsIconic, IsWindow, IsWindowVisible, MSG, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-        SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetTimer, SetWindowPos,
-        ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WINEVENT_OUTOFCONTEXT,
-        WM_APP, WM_NCHITTEST, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, RegisterClassW, SW_HIDE,
+        SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetTimer,
+        SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow,
+        WINEVENT_OUTOFCONTEXT, WM_APP, WM_NCHITTEST, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
     use windows::core::{PCWSTR, w};
 
@@ -370,6 +371,66 @@ mod worker {
         static BORDERS: RefCell<HashMap<isize, Border>> = RefCell::new(HashMap::new());
     }
 
+    /// The hooks and the sweep timer. Both belong to the worker thread.
+    #[derive(Default)]
+    struct Watch {
+        hooks: Vec<HWINEVENTHOOK>,
+        timer: usize,
+    }
+
+    impl Watch {
+        fn sync(&mut self) {
+            let wanted = !super::pinned().is_empty();
+            if wanted && self.timer == 0 {
+                self.start();
+            } else if !wanted && self.timer != 0 {
+                self.stop();
+            }
+        }
+
+        fn start(&mut self) {
+            // Only the events `on_event` reads. The ranges between them are busy.
+            let ranges = [
+                (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+                (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+                (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+                (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+            ];
+            unsafe {
+                for (first, last) in ranges {
+                    let hook = SetWinEventHook(
+                        first,
+                        last,
+                        None,
+                        Some(on_event),
+                        0,
+                        0,
+                        WINEVENT_OUTOFCONTEXT,
+                    );
+                    if !hook.is_invalid() {
+                        self.hooks.push(hook);
+                    }
+                }
+                self.timer = SetTimer(None, 0, 1000, None);
+                if self.timer == 0 {
+                    self.stop();
+                }
+            }
+        }
+
+        fn stop(&mut self) {
+            unsafe {
+                for hook in self.hooks.drain(..) {
+                    let _ = UnhookWinEvent(hook);
+                }
+                if self.timer != 0 {
+                    let _ = KillTimer(None, self.timer);
+                    self.timer = 0;
+                }
+            }
+        }
+    }
+
     pub fn run() {
         unsafe {
             let instance = GetModuleHandleW(None).unwrap_or_default();
@@ -384,25 +445,7 @@ mod worker {
                 windows::Win32::System::Threading::GetCurrentThreadId(),
                 Ordering::SeqCst,
             );
-            let system = SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_MINIMIZEEND,
-                None,
-                Some(on_event),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT,
-            );
-            let objects = SetWinEventHook(
-                EVENT_OBJECT_DESTROY,
-                EVENT_OBJECT_LOCATIONCHANGE,
-                None,
-                Some(on_event),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT,
-            );
-            SetTimer(None, 0, 1000, None);
+            let mut watch = Watch::default();
             let mut message = MSG::default();
             loop {
                 let status = GetMessageW(&mut message, None, 0, 0);
@@ -419,9 +462,11 @@ mod worker {
                         DispatchMessageW(&message);
                     }
                 }
+                // Hook callbacks run inside GetMessageW. A pin one of them
+                // drops is noticed on the next timer tick.
+                watch.sync();
             }
-            let _ = UnhookWinEvent(system);
-            let _ = UnhookWinEvent(objects);
+            watch.stop();
         }
     }
 

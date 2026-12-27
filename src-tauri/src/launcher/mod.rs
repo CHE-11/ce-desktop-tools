@@ -775,7 +775,7 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(WINDOW_LABEL).is_some() {
         return Ok(());
     }
-    crate::dev_webview(
+    let window = crate::dev_webview(
         tauri::WebviewWindowBuilder::new(
             app,
             WINDOW_LABEL,
@@ -796,6 +796,7 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
     )
     .build()
     .map_err(|error| format!("Couldn't open the launcher window: {error}"))?;
+    crate::webview_rest::follow(&window);
     Ok(())
 }
 
@@ -837,6 +838,7 @@ fn launcher_is_foreground(app: &AppHandle) -> bool {
 pub fn show(app: &AppHandle) {
     forget_pending_unlock(app);
     present(app, "launcher-show", ());
+    apps::refresh_if_old();
 }
 
 /// Opens the launcher as a PIN prompt for a locked snippet typed in another app.

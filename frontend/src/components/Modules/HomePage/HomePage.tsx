@@ -5,6 +5,7 @@ import { cn } from "../../../lib/cn";
 import { messageOf } from "../../../lib/message";
 import { TOOL_ICONS } from "../../../lib/tool-icons";
 import { TOOLS, type ToolId } from "../../../lib/tools";
+import { useLockMinutes } from "../../../lib/use-lock-minutes";
 
 type ModuleId = Exclude<ToolId, "home">;
 
@@ -137,27 +138,6 @@ type HomePageProps = {
 };
 
 type VaultSectionProps = Omit<HomePageProps, "onSelect">;
-
-function useLockMinutes(locked: boolean, lockSeconds: number | null) {
-  const [minutes, setMinutes] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (locked || lockSeconds == null) {
-      setMinutes(null);
-      return;
-    }
-    const endsAt = Date.now() + lockSeconds * 1000;
-    const tick = () => {
-      const left = endsAt - Date.now();
-      setMinutes(left <= 0 ? 1 : Math.ceil(left / 60_000));
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, [locked, lockSeconds]);
-
-  return minutes;
-}
 
 function VaultSection({
   locked,

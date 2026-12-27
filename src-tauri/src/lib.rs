@@ -11,6 +11,7 @@ mod date_expand;
 mod deep_search;
 mod desktop_app_details;
 mod desktop_apps;
+mod detached;
 mod dev_feedback;
 mod env_editor;
 mod excel;
@@ -54,6 +55,7 @@ mod taskbar;
 mod terminal;
 mod update;
 mod vault_crypto;
+mod webview_rest;
 mod window_pin;
 
 use std::sync::Arc;
@@ -1703,6 +1705,7 @@ pub fn run() {
             app_window::install(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 file_tools::install(&window);
+                webview_rest::follow(&window);
                 let hidden = cfg!(debug_assertions)
                     && std::env::var("CE_DESKTOP_TOOLS_DEV_HIDDEN").as_deref() == Ok("1");
                 if !hidden && !startup::started_in_background() {

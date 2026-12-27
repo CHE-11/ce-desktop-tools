@@ -169,7 +169,9 @@ pub fn list(app: &AppHandle) -> Vec<RecordingEntry> {
 }
 
 pub fn insert(dir: &Path, entry: RecordingEntry) {
-    let root = dir.parent().expect("recording directory has a library root");
+    let root = dir
+        .parent()
+        .expect("recording directory has a library root");
     mutate(root, |catalog| {
         catalog.items.retain(|item| item.id != entry.id);
         catalog.items.insert(0, entry);
@@ -245,6 +247,14 @@ pub fn export(app: &AppHandle, id: &str, dest: &Path) -> Result<String, String> 
     };
     encode::export_video(&src, dest, item.trim_start_ms, end, item.duration_ms)?;
     Ok(dest.to_string_lossy().into_owned())
+}
+
+/// The page is drawing an export right now.
+pub fn exporting() -> bool {
+    EXPORT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_some()
 }
 
 pub fn media_url(app: &AppHandle, id: &str, kind: &str) -> Result<String, String> {

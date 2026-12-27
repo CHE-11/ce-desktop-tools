@@ -204,7 +204,7 @@ fn ensure_bar(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         return Ok(window);
     }
-    crate::dev_webview(
+    let window = crate::dev_webview(
         tauri::WebviewWindowBuilder::new(
             app,
             WINDOW_LABEL,
@@ -224,7 +224,9 @@ fn ensure_bar(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         WINDOW_LABEL,
     )
     .build()
-    .map_err(|error| format!("Couldn't open the Screen Ruler bar: {error}"))
+    .map_err(|error| format!("Couldn't open the Screen Ruler bar: {error}"))?;
+    crate::webview_rest::follow(&window);
+    Ok(window)
 }
 
 fn show_bar(app: &AppHandle) -> Result<(), String> {

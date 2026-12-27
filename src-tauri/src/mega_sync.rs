@@ -264,6 +264,11 @@ mod win {
 
     pub fn launch() -> Result<(), String> {
         let path = super::executable()?;
+        // Started directly, MEGA Sync counts as part of this app in Task Manager.
+        match crate::detached::start(&path) {
+            Ok(()) => return Ok(()),
+            Err(error) => eprintln!("ce-desktop-tools {error}"),
+        }
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         let code = unsafe {
             ShellExecuteW(

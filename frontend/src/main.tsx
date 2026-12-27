@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppearance, readAppearance } from "./lib/appearance";
 import { installDevConsole } from "./lib/dev-feedback";
@@ -6,7 +6,6 @@ import { applyFontFamily, readFontFamily } from "./lib/font-family";
 import { applySidebarZoom, applyZoom, readSidebarZoom, readZoom } from "./lib/zoom";
 import { LauncherWindow } from "./components/Modules/Launcher/LauncherWindow";
 import { PantherbarBar } from "./components/Modules/Pantherbar/PantherbarBar";
-import { HomePage } from "./Home.page";
 import "./index.css";
 import { applyDensity, applySidebarDensity, readDensity, readSidebarDensity } from "./lib/density";
 import { ColorEditorWindow } from "./components/Modules/ColorPicker/ColorEditorWindow";
@@ -17,6 +16,10 @@ import { RecordCamera } from "./components/Modules/Record/RecordCamera";
 import { RecordControls } from "./components/Modules/Record/RecordControls";
 import { RecordDraw } from "./components/Modules/Record/RecordDraw";
 import { StepsControls } from "./components/Modules/StepsRecorder/StepsControls";
+
+// The launcher, Pantherbar and overlay windows share this entry. Every tool page is
+// behind this import, so those windows do not hold a copy of the whole app.
+const HomePage = lazy(() => import("./Home.page").then((page) => ({ default: page.HomePage })));
 
 if (import.meta.env.DEV) {
   installDevConsole();
@@ -96,7 +99,9 @@ function WindowContent() {
 
 createRoot(root).render(
   <StrictMode>
-    <WindowContent />
+    <Suspense fallback={null}>
+      <WindowContent />
+    </Suspense>
   </StrictMode>,
 );
 

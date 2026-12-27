@@ -286,12 +286,7 @@ export function HomePage() {
   }, []);
 
   const closeWindow = useCallback(() => {
-    const current = getCurrentWindow();
-    if (current.label === "main") {
-      void minimizeMainWindow();
-      return;
-    }
-    void current.close().catch((caught) => setError(messageOf(caught)));
+    void getCurrentWindow().close().catch((caught) => setError(messageOf(caught)));
   }, []);
 
   const togglePinned = useCallback(async () => {

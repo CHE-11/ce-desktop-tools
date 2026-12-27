@@ -74,6 +74,7 @@ fn open_off_ui(app: &AppHandle, origin: Option<(i32, i32)>) -> Result<(), String
     let window = builder
         .build()
         .map_err(|error| format!("Couldn't open a new window: {error}"))?;
+    crate::webview_rest::follow(&window);
     if let Ok(icon) = crate::taskbar::window_icon() {
         let _ = window.set_icon(icon);
     }

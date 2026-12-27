@@ -1,9 +1,10 @@
 import { Lock, PanelLeftClose, PanelLeftOpen, Unlock } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { cn } from "../lib/cn";
 import { useHiddenModules } from "../lib/hidden-modules";
 import { TOOL_ICONS } from "../lib/tool-icons";
 import { TOOLS, type ToolId } from "../lib/tools";
+import { useLockMinutes } from "../lib/use-lock-minutes";
 import { useResizableWidth } from "../lib/use-resizable-width";
 import { CheckMegaRunning } from "./Actions/CheckMegaRunning";
 import { ColorPickerAction } from "./Actions/ColorPicker.action";
@@ -55,27 +56,6 @@ type MenuEntryProps = {
   collapsed: boolean;
   onSelect: (id: ToolId) => void;
 };
-
-function useLockMinutes(locked: boolean, lockSeconds: number | null) {
-  const [minutes, setMinutes] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (locked || lockSeconds == null) {
-      setMinutes(null);
-      return;
-    }
-    const endsAt = Date.now() + lockSeconds * 1000;
-    const tick = () => {
-      const left = endsAt - Date.now();
-      setMinutes(left <= 0 ? 1 : Math.ceil(left / 60_000));
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, [locked, lockSeconds]);
-
-  return minutes;
-}
 
 function readCollapsed() {
   try {
