@@ -2,6 +2,7 @@ export type MegaClipSettings = {
   enabled: boolean;
   /** Milliseconds a paste borrows the clipboard before the previous contents return. */
   restoreDelayMs: number;
+  trimTrailingWhitespace: boolean;
   showTips: boolean;
   tipDurationMs: number;
 };

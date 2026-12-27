@@ -45,6 +45,7 @@ pub struct MegaClipFile {
     pub enabled: bool,
     /// How long a paste borrows the clipboard before the previous contents return.
     pub restore_delay_ms: u32,
+    pub trim_trailing_whitespace: bool,
     pub show_tips: bool,
     pub tip_duration_ms: u32,
 }
@@ -54,6 +55,7 @@ impl Default for MegaClipFile {
         Self {
             enabled: true,
             restore_delay_ms: DEFAULT_RESTORE_DELAY_MS,
+            trim_trailing_whitespace: true,
             show_tips: true,
             tip_duration_ms: DEFAULT_TIP_DURATION_MS,
         }
@@ -61,6 +63,20 @@ impl Default for MegaClipFile {
 }
 
 impl MegaClipFile {
+    /// Clipboard text ends in a UTF-16 NUL. Keep it intact and skip empty clips.
+    fn prepare_clip(&self, mut text: Vec<u16>) -> Option<Vec<u16>> {
+        if self.trim_trailing_whitespace {
+            text.pop();
+            while text.last().is_some_and(|&unit| {
+                char::from_u32(u32::from(unit)).is_some_and(char::is_whitespace)
+            }) {
+                text.pop();
+            }
+            text.push(0);
+        }
+        (text.len() > 1).then_some(text)
+    }
+
     pub fn normalize(&mut self) {
         self.restore_delay_ms = self.restore_delay_ms.clamp(50, 2000);
         self.tip_duration_ms = self.tip_duration_ms.min(5000);
@@ -389,6 +405,27 @@ mod tests {
         assert_eq!(file, MegaClipFile::default());
         assert_eq!(file.restore_delay_ms, 150);
         assert_eq!(file.tip_duration_ms, 700);
+    }
+
+    #[test]
+    fn new_clips_trim_only_trailing_whitespace_by_default() {
+        let file: MegaClipFile = serde_json::from_str(r#"{"showTips":false}"#).unwrap();
+        assert!(!file.show_tips);
+        assert_eq!(
+            file.prepare_clip(snippet("  a\r\nb\u{1f600} \t\r\n\u{a0}")),
+            Some(snippet("  a\r\nb\u{1f600}"))
+        );
+        assert_eq!(file.prepare_clip(snippet(" \t\r\n")), None);
+    }
+
+    #[test]
+    fn trimming_can_be_disabled() {
+        let file: MegaClipFile =
+            serde_json::from_str(r#"{"trimTrailingWhitespace":false}"#).unwrap();
+        let text = snippet(" a \r\n");
+        assert_eq!(file.prepare_clip(text.clone()), Some(text));
+        let saved = serde_json::to_value(file).unwrap();
+        assert_eq!(saved["trimTrailingWhitespace"], false);
     }
 
     #[test]

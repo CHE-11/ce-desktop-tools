@@ -192,7 +192,7 @@ fn copy_append(hwnd: HWND) {
     clip::empty(hwnd);
     let before = clip::sequence();
     input::send_ctrl(VK_C);
-    match wait_for_text(hwnd, before) {
+    match wait_for_text(hwnd, before).and_then(|text| super::settings().prepare_clip(text)) {
         Some(text) => {
             let count = super::with_ring(|ring| ring.push(text.clone()));
             tip(

@@ -142,6 +142,19 @@ export function MegaClip() {
                   {settings.restoreDelayMs}
                 </span>
               </SettingRow>
+              <SettingRow
+                id="megaclip-trim"
+                title="Trim trailing whitespace"
+                description="Remove spaces, tabs, and line breaks from the end of each new clip."
+              >
+                <Switch
+                  id="megaclip-trim-switch"
+                  label="Trim trailing whitespace"
+                  checked={settings.trimTrailingWhitespace}
+                  disabled={off}
+                  onChange={(trimTrailingWhitespace) => update({ trimTrailingWhitespace })}
+                />
+              </SettingRow>
               <SettingRow id="megaclip-tips" title="Show a tip beside the cursor" description="Confirms each copy, paste, and skip.">
                 <Switch
                   id="megaclip-tips-switch"
