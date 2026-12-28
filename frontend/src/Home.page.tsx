@@ -43,8 +43,8 @@ import { appSettings, themeCss } from "./lib/app-client";
 import { useDevFeedback } from "./lib/dev-feedback";
 import { expansionState, lockVault, saveExpansions, setExpansionEnabled, unlockVault, createVaultPin } from "./lib/expansion-client";
 import { messageOf } from "./lib/message";
-import { isToolId, type ToolId } from "./lib/tools";
-import { publishHiddenModules } from "./lib/hidden-modules";
+import { isToolId, TOOLS, type ToolId } from "./lib/tools";
+import { publishHiddenModules, useHiddenModules } from "./lib/hidden-modules";
 import { publishToolbarLabels, readToolbarLabels } from "./lib/toolbar-labels";
 import { useAppUpdate } from "./lib/use-app-update";
 import { alwaysOnTop, openAppWindow, setAlwaysOnTop } from "./lib/window-client";
@@ -63,6 +63,16 @@ import { ShellExView } from "./components/Modules/ShellExView/ShellExView";
 import { SymlinkCreator } from "./components/Modules/SymlinkCreator/SymlinkCreator";
 import { EnvEditor } from "./components/Modules/EnvEditor/EnvEditor";
 import { SystemOptimizer } from "./components/Modules/SystemOptimizer/SystemOptimizer";
+
+const SIDEBAR_COLLAPSED_KEY = "ce-desktop-tools.sidebar-collapsed";
+
+function readSidebarCollapsed() {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 function keepUnlockedSnippets(current: ExpansionState, next: ExpansionState): ExpansionState {
   if (!next.locked || next.snippets.length > 0) {
@@ -98,11 +108,29 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [snippetOpen, setSnippetOpen] = useState(false);
   const [labels, setLabels] = useState(readToolbarLabels);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const [showHidden, setShowHidden] = useState(false);
+  const hidden = new Set(useHiddenModules());
+  const hiddenCount = TOOLS.filter(({ id }) => id !== "home" && hidden.has(id)).length;
   const [pinned, setPinned] = useState(false);
   const [focusNonce, setFocusNonce] = useState(0);
   const [maximized, setMaximized] = useState(false);
 
   const [showVaultLockDialog, setShowVaultLockDialog] = useState(false);
+
+  useEffect(() => {
+    if (hiddenCount === 0) setShowHidden(false);
+  }, [hiddenCount]);
+
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+    } catch {
+      // The collapsed state still applies for this session.
+    }
+  }
 
   useEffect(() => {
     document.title = "ce-desktop-tools";
@@ -324,6 +352,11 @@ export function HomePage() {
   return (
     <div id="home-page" className="flex h-full min-h-0 flex-col bg-zinc-950 text-zinc-100">
       <Toolbar
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={toggleSidebar}
+        hiddenCount={hiddenCount}
+        showHidden={showHidden}
+        onToggleHidden={() => setShowHidden((shown) => !shown)}
         labels={labels}
         enabled={expansion.enabled}
         pinned={pinned}
@@ -346,7 +379,15 @@ export function HomePage() {
         </p>
       ) : null}
       <div id="app-body" className="flex min-h-0 flex-1">
-        <AppSidebar tool={tool} locked={expansion.locked} lockSeconds={expansion.lockSeconds} onSelect={setTool} />
+        <AppSidebar
+          collapsed={sidebarCollapsed}
+          hidden={hidden}
+          reveal={showHidden && hiddenCount > 0}
+          tool={tool}
+          locked={expansion.locked}
+          lockSeconds={expansion.lockSeconds}
+          onSelect={setTool}
+        />
         <main id="tool-panel" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {tool === "home" ? (
             <HomeModules

@@ -1,8 +1,8 @@
-import { Eye, EyeOff, Lock, Network, PanelLeftClose, PanelLeftOpen, Unlock } from "lucide-react";
+import { EyeOff, Lock, Network, Unlock } from "lucide-react";
 import { useCallback, useState, type MouseEvent } from "react";
 import { patchAppSettings } from "../lib/app-client";
 import { cn } from "../lib/cn";
-import { publishHiddenModules, useHiddenModules } from "../lib/hidden-modules";
+import { publishHiddenModules } from "../lib/hidden-modules";
 import { messageOf } from "../lib/message";
 import { SidebarContextMenu, type SidebarTarget } from "./SidebarContextMenu";
 import { TOOL_ICONS } from "../lib/tool-icons";
@@ -27,7 +27,6 @@ const MENU_CHILDREN: Partial<Record<SidebarEntry["id"], readonly ToolId[]>> = {
 const CHILD_IDS = new Set<ToolId>(Object.values(MENU_CHILDREN).flat());
 
 const SIDEBAR_WIDTH_KEY = "ce-desktop-tools.sidebar-width";
-const SIDEBAR_COLLAPSED_KEY = "ce-desktop-tools.sidebar-collapsed";
 const DEFAULT_WIDTH = 224;
 const MIN_WIDTH = 160;
 const MAX_WIDTH = 480;
@@ -40,6 +39,9 @@ const OTHER_TOOLS = [...TOP_LEVEL_TOOLS.filter((entry) => entry.id !== "expansio
 );
 
 type AppSidebarProps = {
+  collapsed: boolean;
+  hidden: ReadonlySet<string>;
+  reveal: boolean;
   tool: ToolId;
   locked: boolean;
   lockSeconds: number | null;
@@ -57,22 +59,6 @@ type MenuEntryProps = {
   collapsed: boolean;
   onSelect: (id: ToolId) => void;
 };
-
-function readCollapsed() {
-  try {
-    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function writeCollapsed(collapsed: boolean) {
-  try {
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
-  } catch {
-    // The collapsed state still applies for this session.
-  }
-}
 
 function MenuEntry({ entry, tool, locked, lockMinutes, hidden, reveal, onMenu, collapsed, onSelect }: MenuEntryProps) {
   const selected = tool === entry.id;
@@ -202,15 +188,8 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, reveal, onMenu, c
   );
 }
 
-export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarProps) {
+export function AppSidebar({ collapsed, hidden, reveal, tool, locked, lockSeconds, onSelect }: AppSidebarProps) {
   const lockMinutes = useLockMinutes(locked, lockSeconds);
-  const hiddenModules = useHiddenModules();
-  const hidden = new Set(hiddenModules);
-  const hiddenCount = TOOLS.filter(({ id }) => id !== "home" && hidden.has(id)).length;
-  const [showHidden, setShowHidden] = useState(false);
-  const reveal = showHidden && hiddenCount > 0;
-  const VisibilityIcon = reveal ? EyeOff : Eye;
-  const toggleLabel = `${reveal ? "Hide" : "Show"} Hidden (${hiddenCount})`;
   const showExpansion = reveal || !hidden.has(EXPANSION_TOOL.id);
   const otherTools = OTHER_TOOLS.filter(({ id }) =>
     reveal || (id === "network" ? NETWORK_IDS.some((child) => !hidden.has(child)) : !hidden.has(id)),
@@ -247,7 +226,6 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
     try {
       await patchAppSettings({ hiddenModules: [...next] });
       publishHiddenModules([...next]);
-      if (!TOOLS.some(({ id }) => id !== "home" && next.has(id))) setShowHidden(false);
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -260,16 +238,6 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
     min: MIN_WIDTH,
     max: MAX_WIDTH,
   });
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-
-  const toggleCollapsed = useCallback(() => {
-    setCollapsed((cur) => {
-      writeCollapsed(!cur);
-      return !cur;
-    });
-  }, []);
-
-  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
   return (
     <div
@@ -279,23 +247,6 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
     >
       <aside id="app-sidebar" className="flex min-h-0 min-w-0 flex-1 flex-col justify-between border-r border-zinc-800 bg-zinc-900">
         <div id="app-sidebar-top" className="flex min-h-0 flex-col">
-          <div
-            id="app-sidebar-toggle-row"
-            className={cn("flex shrink-0 px-2 pt-2", collapsed ? "justify-center" : "justify-end")}
-          >
-            <button
-              id="app-sidebar-toggle"
-              type="button"
-              aria-expanded={!collapsed}
-              aria-controls="app-sidebar"
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              onClick={toggleCollapsed}
-              className="flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-            >
-              <ToggleIcon id="app-sidebar-toggle-icon" className="size-4" aria-hidden="true" />
-            </button>
-          </div>
           <nav
             id="app-menu"
             aria-label="Pages"
@@ -349,24 +300,6 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
           <ColorPickerAction />
           <ScreenRulerAction />
           <RestartExplorer />
-          {hiddenCount > 0 && (
-            <button
-              id="app-sidebar-hidden-toggle"
-              type="button"
-              aria-pressed={reveal}
-              aria-controls="app-menu"
-              aria-label={toggleLabel}
-              title={toggleLabel}
-              onClick={() => setShowHidden(!reveal)}
-              className={cn(
-                "flex items-center rounded-md py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
-                collapsed ? "justify-center gap-0.5" : "gap-2 px-2.5",
-              )}
-            >
-              <VisibilityIcon id="app-sidebar-hidden-icon" className="size-4 shrink-0" aria-hidden="true" />
-              {collapsed ? hiddenCount : toggleLabel}
-            </button>
-          )}
           {error && (
             <button id="sidebar-save-failure" type="button" title={error} onClick={() => setError(null)}
               className="break-words text-xs text-red-400">

@@ -1,11 +1,14 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Lock, Minimize, Minus, Pause, Pin, Play, Settings, Square, Unlock, X, Home } from "lucide-react";
+import { AppWindow, Eye, EyeOff, Home, Lock, Minimize, Minus, PanelLeftClose, PanelLeftOpen, Pause, Pin, Play, Settings, Square, Unlock, X } from "lucide-react";
 import type { MouseEvent } from "react";
-import { launcherShow } from "../lib/launcher-client";
 import { Button } from "./Button";
-import { Kbd } from "./Kbd";
 
 type ToolbarProps = {
+  sidebarCollapsed: boolean;
+  onToggleSidebar: () => void;
+  hiddenCount: number;
+  showHidden: boolean;
+  onToggleHidden: () => void;
   labels: boolean;
   enabled: boolean;
   pinned: boolean;
@@ -35,7 +38,12 @@ function onToolbarMouseDown(event: MouseEvent<HTMLElement>) {
   void getCurrentWindow().startDragging();
 }
 
-export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onNewWindow, onClose, onLock, onSettings, onMaximize, onMinimize, maximized, goToHomePage }: ToolbarProps) {
+export function Toolbar({ sidebarCollapsed, onToggleSidebar, hiddenCount, showHidden, onToggleHidden, labels, enabled, pinned, canLock, onToggleExpansion, onUnlock, onTogglePin, onNewWindow, onClose, onLock, onSettings, onMaximize, onMinimize, maximized, goToHomePage }: ToolbarProps) {
+  const SidebarIcon = sidebarCollapsed ? PanelLeftOpen : PanelLeftClose;
+  const sidebarLabel = sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
+  const VisibilityIcon = showHidden ? EyeOff : Eye;
+  const hiddenLabel = `${showHidden ? "Hide" : "Show"} Hidden (${hiddenCount})`;
+
   return (
     <header
       id="app-toolbar"
@@ -43,29 +51,39 @@ export function Toolbar({ labels, enabled, pinned, canLock, onToggleExpansion, o
       onMouseDown={onToolbarMouseDown}
     >
       <div id="toolbar-left" className="flex min-w-0 items-center justify-start gap-2">
-        <Button id="toolbar-launcher" variant="ghost" size="sm" title="Open the launcher" onClick={() => void goToHomePage()}>
-          <Home id="toolbar-launcher-icon" className="size-4" aria-hidden="true" />
-        </Button>
         <Button
-          id="toolbar-launcher"
+          id="toolbar-sidebar-toggle"
           variant="ghost"
-          className="flex flex-col justify-center items-center gap-0.5 min-h-fit py-0.5 mt-[3px]"
-          title="Open the launcher"
-          onClick={() => void launcherShow()}
+          size="sm"
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="app-sidebar"
+          aria-label={sidebarLabel}
+          title={sidebarLabel}
+          onClick={onToggleSidebar}
         >
-          <div className="flex items-center gap-1">
-            <Kbd id="toolbar-launcher-win" aria-label="Windows" className="size-5 min-w-[25px]">
-              Alt
-            </Kbd>
-            <Kbd id="toolbar-launcher-space" aria-label="Space" className="size-5 min-w-[40px]">Space</Kbd>
-          </div>
-          <p id="toolbar-launcher-label" className="text-[0.6rem] font-medium text-zinc-100 opacity-40">
-            Open Launcher
-          </p>
+          <SidebarIcon id="toolbar-sidebar-toggle-icon" className="size-4" aria-hidden="true" />
         </Button>
+        {hiddenCount > 0 && (
+          <Button
+            id="toolbar-hidden-toggle"
+            variant={showHidden ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={showHidden}
+            aria-controls="app-menu"
+            aria-label={hiddenLabel}
+            title={hiddenLabel}
+            onClick={onToggleHidden}
+          >
+            <VisibilityIcon id="toolbar-hidden-icon" className="size-4" aria-hidden="true" />
+            <span id="toolbar-hidden-label" className="whitespace-nowrap">{labels ? hiddenLabel : hiddenCount}</span>
+          </Button>
+        )}
       </div>
 
       <div id="toolbar-center" className="flex items-center justify-center gap-2">
+        <Button id="toolbar-launcher" variant="ghost" size="sm" title="Open the launcher" onClick={() => void goToHomePage()}>
+          <Home id="toolbar-launcher-icon" className="size-4" aria-hidden="true" />
+        </Button>
         <Button
           id="toolbar-expansion"
           variant={enabled ? "secondary" : "outline"}
