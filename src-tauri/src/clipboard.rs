@@ -728,7 +728,8 @@ fn show_toast(tag: &str, group: &str, title: &str, body: &str) {
     let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let fresh = hr.is_ok();
     ensure_toast_shortcut();
-    let shown = toast_with(Some("com.ce.desktop-tools"), tag, group, title, body)
+    let app_id = crate::taskbar::app_user_model_id();
+    let shown = toast_with(Some(app_id), tag, group, title, body)
         .or_else(|_| toast_with(None, tag, group, title, body))
         .or_else(|_| {
             toast_with(
@@ -826,7 +827,13 @@ fn write_toast_shortcut() -> Result<(), String> {
         .join("Windows")
         .join("Start Menu")
         .join("Programs")
-        .join("ce-desktop-tools.lnk");
+        // Windows uses this shortcut to relaunch the pinned app. A dev run
+        // must never redirect the installed app's shortcut to the debug exe.
+        .join(if cfg!(debug_assertions) {
+            "ce-desktop-tools (dev).lnk"
+        } else {
+            "ce-desktop-tools.lnk"
+        });
     let existed = path.is_file();
     if !existed {
         if let Some(parent) = path.parent() {
@@ -847,6 +854,9 @@ fn write_toast_shortcut() -> Result<(), String> {
         std::env::current_exe().map_err(|error| format!("Couldn't find this program: {error}"))?;
     unsafe { link.SetPath(&HSTRING::from(exe.to_string_lossy().as_ref())) }
         .map_err(|error| format!("Couldn't point the shortcut at this program: {error}"))?;
+    // An interactive launch must not inherit --background from an old link.
+    unsafe { link.SetArguments(windows::core::w!("")) }
+        .map_err(|error| format!("Couldn't clear the shortcut arguments: {error}"))?;
     let _ = unsafe { link.SetDescription(&HSTRING::from("ce-desktop-tools")) };
     let store: IPropertyStore = link
         .cast()
@@ -856,7 +866,7 @@ fn write_toast_shortcut() -> Result<(), String> {
         pid: 5,
     };
     // The shell frees this string with CoTaskMemFree. A normal Rust allocation would corrupt the heap.
-    let mut variant = app_id_variant("com.ce.desktop-tools")?;
+    let mut variant = app_id_variant(crate::taskbar::app_user_model_id())?;
     unsafe {
         let stored = store.SetValue(&key, &variant);
         let committed = stored.and_then(|()| store.Commit());

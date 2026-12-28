@@ -1539,25 +1539,22 @@ pub fn run() {
             if args.iter().any(|arg| arg == "--background") {
                 return;
             }
-            // The taskbar icon's right-click menu launches the exe with this
-            // flag. The new process exits, and this one opens the window.
-            if args.iter().any(|arg| arg == app_window::NEW_WINDOW_ARG) {
-                let launched = app.clone();
-                // The callback is inside the single-instance window procedure.
-                // Building the webview on that stack never returns, so do it
-                // from another thread. That thread posts the create back here
-                // once this procedure has finished.
-                std::thread::spawn(move || {
+            // Windows sends the relaunch synchronously. Let the single-instance
+            // window procedure return before restoring or creating a webview.
+            let launched = app.clone();
+            let new_window = args.iter().any(|arg| arg == app_window::NEW_WINDOW_ARG);
+            std::thread::spawn(move || {
+                if new_window {
                     if let Err(error) =
                         app_window::open(&launched, app_window::beside_open(&launched))
                     {
                         eprintln!("ce-desktop-tools could not open a window: {error}");
                         show_main(&launched);
                     }
-                });
-                return;
-            }
-            show_main(app);
+                } else {
+                    show_main(&launched);
+                }
+            });
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
