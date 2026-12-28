@@ -159,11 +159,6 @@ const TOOLS: &[Entry] = &[
         keywords: "task manager kill port lock",
     },
     Entry {
-        id: "ai-usage",
-        title: "AI Usage",
-        keywords: "tokens cost limits quota claude codex cursor copilot gemini",
-    },
-    Entry {
         id: "sound-mixer",
         title: "Sound Mixer",
         keywords: "volume mixer audio sound devices mute",
@@ -260,7 +255,7 @@ const TOOLS: &[Entry] = &[
     },
     Entry {
         id: "steps-recorder",
-        title: "Recorder - Steps",
+        title: "Steps Recorder",
         keywords: "steps recorder psr problem how to guide screenshots clicks tutorial",
     },
     Entry {

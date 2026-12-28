@@ -1,4 +1,4 @@
-//! Tauri commands for Recorder - Steps. Anything that reads or writes the session folder, opens
+//! Tauri commands for Steps Recorder. Anything that reads or writes the session folder, opens
 //! a window, or waits for the worker runs on a blocking thread.
 
 use tauri::{AppHandle, State};

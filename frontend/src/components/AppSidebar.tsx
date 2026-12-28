@@ -1,7 +1,10 @@
-import { Lock, PanelLeftClose, PanelLeftOpen, Unlock } from "lucide-react";
-import { useCallback, useState } from "react";
+import { Eye, EyeOff, Lock, Network, PanelLeftClose, PanelLeftOpen, Unlock } from "lucide-react";
+import { useCallback, useState, type MouseEvent } from "react";
+import { patchAppSettings } from "../lib/app-client";
 import { cn } from "../lib/cn";
-import { useHiddenModules } from "../lib/hidden-modules";
+import { publishHiddenModules, useHiddenModules } from "../lib/hidden-modules";
+import { messageOf } from "../lib/message";
+import { SidebarContextMenu, type SidebarTarget } from "./SidebarContextMenu";
 import { TOOL_ICONS } from "../lib/tool-icons";
 import { TOOLS, type ToolId } from "../lib/tools";
 import { useLockMinutes } from "../lib/use-lock-minutes";
@@ -12,20 +15,16 @@ import { RestartExplorer } from "./Actions/RestartExplorer.action";
 import { ScreenRulerAction } from "./Actions/ScreenRuler.action";
 import { StayAwake } from "./Actions/StayAwake.action";
 
-const MENU_CHILDREN = {
+const NETWORK_MENU = { id: "network", label: "Network", lockable: false } as const;
+type SidebarEntry = (typeof TOOLS)[number] | typeof NETWORK_MENU;
+
+const NETWORK_IDS: ToolId[] = ["network-explorer", "network-firewall", "network-devices"];
+const MENU_CHILDREN: Partial<Record<SidebarEntry["id"], readonly ToolId[]>> = {
   expansion: ["misspell", "date", "ascii"],
-} as const satisfies Partial<Record<ToolId, readonly ToolId[]>>;
+  network: NETWORK_IDS,
+};
 
 const CHILD_IDS = new Set<ToolId>(Object.values(MENU_CHILDREN).flat());
-
-function childrenOf(parent: ToolId) {
-  return MENU_CHILDREN[parent as keyof typeof MENU_CHILDREN] ?? [];
-}
-
-function groupOpen(parent: ToolId, current: ToolId, hidden: ReadonlySet<string>) {
-  const children = childrenOf(parent).filter((id) => !hidden.has(id));
-  return children.length > 0 && (current === parent || (children as readonly ToolId[]).includes(current));
-}
 
 const SIDEBAR_WIDTH_KEY = "ce-desktop-tools.sidebar-width";
 const SIDEBAR_COLLAPSED_KEY = "ce-desktop-tools.sidebar-collapsed";
@@ -36,7 +35,7 @@ const COLLAPSED_WIDTH = 48;
 
 const TOP_LEVEL_TOOLS = TOOLS.filter((entry) => entry.id !== "home" && !CHILD_IDS.has(entry.id));
 const EXPANSION_TOOL = TOP_LEVEL_TOOLS.find((entry) => entry.id === "expansion")!;
-const OTHER_TOOLS = TOP_LEVEL_TOOLS.filter((entry) => entry.id !== "expansion").sort((a, b) =>
+const OTHER_TOOLS = [...TOP_LEVEL_TOOLS.filter((entry) => entry.id !== "expansion"), NETWORK_MENU].sort((a, b) =>
   a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
 );
 
@@ -48,11 +47,13 @@ type AppSidebarProps = {
 };
 
 type MenuEntryProps = {
-  entry: (typeof TOOLS)[number];
+  entry: SidebarEntry;
   tool: ToolId;
   locked: boolean;
   lockMinutes: number | null;
   hidden: ReadonlySet<string>;
+  reveal: boolean;
+  onMenu: (event: MouseEvent<HTMLButtonElement>, entry: SidebarEntry) => void;
   collapsed: boolean;
   onSelect: (id: ToolId) => void;
 };
@@ -73,13 +74,16 @@ function writeCollapsed(collapsed: boolean) {
   }
 }
 
-function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSelect }: MenuEntryProps) {
+function MenuEntry({ entry, tool, locked, lockMinutes, hidden, reveal, onMenu, collapsed, onSelect }: MenuEntryProps) {
   const selected = tool === entry.id;
-  const Icon = TOOL_ICONS[entry.id];
-  const open = groupOpen(entry.id, tool, hidden);
-  const children = open
-    ? TOOLS.filter((child) => (childrenOf(entry.id) as readonly ToolId[]).includes(child.id) && !hidden.has(child.id))
-    : [];
+  const Icon = entry.id === "network" ? Network : TOOL_ICONS[entry.id];
+  const childIds = MENU_CHILDREN[entry.id];
+  const children = childIds ? TOOLS.filter(({ id }) => childIds.includes(id) && (reveal || !hidden.has(id))) : [];
+  const open = children.length > 0 && (selected || children.some(({ id }) => id === tool || hidden.has(id)));
+  const target = entry.id === "network" ? (children.find(({ id }) => !hidden.has(id)) ?? children[0]).id : entry.id;
+  const isHidden = entry.id === "network" ? NETWORK_IDS.every((id) => hidden.has(id)) : hidden.has(entry.id);
+  const EntryIcon = isHidden ? EyeOff : Icon;
+  const title = isHidden ? `${entry.label} (hidden)` : collapsed ? entry.label : undefined;
 
   return (
     <div id={`app-menu-${entry.id}-group`} className="flex flex-col gap-0.5">
@@ -87,12 +91,14 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSele
         id={`app-menu-${entry.id}`}
         type="button"
         aria-current={selected ? "page" : undefined}
-        aria-expanded={childrenOf(entry.id).length > 0 ? open : undefined}
-        aria-label={collapsed ? entry.label : undefined}
-        title={collapsed ? entry.label : undefined}
-        onClick={() => onSelect(entry.id)}
+        aria-expanded={children.length > 0 ? open : undefined}
+        aria-label={title}
+        title={title}
+        onContextMenu={(event) => onMenu(event, entry)}
+        onClick={() => onSelect(target)}
         className={cn(
           "relative flex w-full items-center gap-2 rounded-md py-1 text-left text-xs",
+          isHidden && "italic opacity-70",
           collapsed ? "justify-center px-0 py-1.5" : "px-2.5",
           selected
             ? "bg-zinc-800 font-medium text-zinc-100"
@@ -101,7 +107,7 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSele
               : "text-zinc-300 hover:bg-zinc-800",
         )}
       >
-        <Icon id={`app-menu-${entry.id}-icon`} className="size-4 shrink-0" aria-hidden="true" />
+        <EntryIcon id={`app-menu-${entry.id}-icon`} className="size-4 shrink-0" aria-hidden="true" />
         {collapsed ? null : (
           <span id={`app-menu-${entry.id}-label`} className="min-w-0 flex-1 truncate">
             {entry.label}
@@ -142,7 +148,7 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSele
           )
         ) : null}
       </button>
-      {children.length > 0 ? (
+      {open ? (
         <div
           id={`app-menu-${entry.id}-children`}
           role="group"
@@ -154,18 +160,23 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSele
         >
           {children.map((child) => {
             const childSelected = tool === child.id;
-            const ChildIcon = TOOL_ICONS[child.id];
+            const label = entry.id === "network" ? child.label.replace(/^Network - /, "") : child.label;
+            const childHidden = hidden.has(child.id);
+            const ChildIcon = childHidden ? EyeOff : TOOL_ICONS[child.id];
+            const childTitle = childHidden ? `${label} (hidden)` : collapsed ? label : undefined;
             return (
               <button
                 id={`app-menu-${child.id}`}
                 key={child.id}
                 type="button"
                 aria-current={childSelected ? "page" : undefined}
-                aria-label={collapsed ? child.label : undefined}
-                title={collapsed ? child.label : undefined}
+                aria-label={childTitle}
+                title={childTitle}
+                onContextMenu={(event) => onMenu(event, child)}
                 onClick={() => onSelect(child.id)}
                 className={cn(
                   "flex w-full items-center gap-2 rounded-md py-1 text-left text-xs",
+                  childHidden && "italic opacity-70",
                   collapsed ? "justify-center px-0" : "px-2.5",
                   childSelected
                     ? "bg-zinc-800 font-medium text-zinc-100"
@@ -179,7 +190,7 @@ function MenuEntry({ entry, tool, locked, lockMinutes, hidden, collapsed, onSele
                 />
                 {collapsed ? null : (
                   <span id={`app-menu-${child.id}-label`} className="min-w-0 flex-1 truncate">
-                    {child.label}
+                    {label}
                   </span>
                 )}
               </button>
@@ -195,8 +206,54 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
   const lockMinutes = useLockMinutes(locked, lockSeconds);
   const hiddenModules = useHiddenModules();
   const hidden = new Set(hiddenModules);
-  const showExpansion = !hidden.has(EXPANSION_TOOL.id);
-  const otherTools = OTHER_TOOLS.filter((entry) => !hidden.has(entry.id));
+  const hiddenCount = TOOLS.filter(({ id }) => id !== "home" && hidden.has(id)).length;
+  const [showHidden, setShowHidden] = useState(false);
+  const reveal = showHidden && hiddenCount > 0;
+  const VisibilityIcon = reveal ? EyeOff : Eye;
+  const toggleLabel = `${reveal ? "Hide" : "Show"} Hidden (${hiddenCount})`;
+  const showExpansion = reveal || !hidden.has(EXPANSION_TOOL.id);
+  const otherTools = OTHER_TOOLS.filter(({ id }) =>
+    reveal || (id === "network" ? NETWORK_IDS.some((child) => !hidden.has(child)) : !hidden.has(id)),
+  );
+  const [menu, setMenu] = useState<SidebarTarget | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const menuHidden = menu?.ids.every((id) => hidden.has(id)) ?? false;
+
+  function openMenu(event: MouseEvent<HTMLButtonElement>, entry: SidebarEntry) {
+    event.preventDefault();
+    if (saving) return;
+    setMenu({
+      ids: entry.id === "network" ? NETWORK_IDS : [entry.id],
+      label: entry.label,
+      trigger: event.currentTarget,
+      x: event.clientX,
+      y: event.clientY,
+    });
+  }
+
+  async function toggleVisibility() {
+    if (!menu || saving) return;
+    const next = new Set(hidden);
+    for (const id of menu.ids) {
+      if (menuHidden) next.delete(id);
+      else next.add(id);
+    }
+    closeMenu();
+    menu.trigger.focus({ preventScroll: true });
+    setSaving(true);
+    setError(null);
+    try {
+      await patchAppSettings({ hiddenModules: [...next] });
+      publishHiddenModules([...next]);
+      if (!TOOLS.some(({ id }) => id !== "home" && next.has(id))) setShowHidden(false);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
   const { width, handleProps } = useResizableWidth({
     storageKey: SIDEBAR_WIDTH_KEY,
     defaultWidth: DEFAULT_WIDTH,
@@ -247,6 +304,8 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
             {showExpansion ? (
               <MenuEntry
                 entry={EXPANSION_TOOL}
+                reveal={reveal}
+                onMenu={openMenu}
                 tool={tool}
                 locked={locked}
                 lockMinutes={lockMinutes}
@@ -262,6 +321,8 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
               <MenuEntry
                 key={entry.id}
                 entry={entry}
+                reveal={reveal}
+                onMenu={openMenu}
                 tool={tool}
                 locked={locked}
                 lockMinutes={lockMinutes}
@@ -288,8 +349,35 @@ export function AppSidebar({ tool, locked, lockSeconds, onSelect }: AppSidebarPr
           <ColorPickerAction />
           <ScreenRulerAction />
           <RestartExplorer />
+          {hiddenCount > 0 && (
+            <button
+              id="app-sidebar-hidden-toggle"
+              type="button"
+              aria-pressed={reveal}
+              aria-controls="app-menu"
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              onClick={() => setShowHidden(!reveal)}
+              className={cn(
+                "flex items-center rounded-md py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
+                collapsed ? "justify-center gap-0.5" : "gap-2 px-2.5",
+              )}
+            >
+              <VisibilityIcon id="app-sidebar-hidden-icon" className="size-4 shrink-0" aria-hidden="true" />
+              {collapsed ? hiddenCount : toggleLabel}
+            </button>
+          )}
+          {error && (
+            <button id="sidebar-save-failure" type="button" title={error} onClick={() => setError(null)}
+              className="break-words text-xs text-red-400">
+              <span id="sidebar-save-alert" role="alert">{collapsed ? "!" : error}</span>
+            </button>
+          )}
         </div>
       </aside>
+      {menu && (
+        <SidebarContextMenu target={menu} hidden={menuHidden} onToggle={toggleVisibility} onClose={closeMenu} />
+      )}
       {collapsed ? null : (
         <div
           id="app-sidebar-resize"

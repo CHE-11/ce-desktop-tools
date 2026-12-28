@@ -22,7 +22,6 @@ import { Pantherbar } from "./components/Modules/Pantherbar/Pantherbar";
 import { AlwaysOnTop } from "./components/Modules/AlwaysOnTop/AlwaysOnTop";
 import { FolderRules } from "./components/Modules/FolderRules/FolderRules";
 import { Processes } from "./components/Modules/Processes/Processes";
-import { AiUsage } from "./components/Modules/AiUsage/AiUsage";
 import { SoundMixer } from "./components/Modules/SoundMixer/SoundMixer";
 import { StartupApps } from "./components/Modules/StartupApps/StartupApps";
 import { StorageOptimizer } from "./components/Modules/StorageOptimizer/StorageOptimizer";
@@ -418,7 +417,6 @@ export function HomePage() {
           {tool === "env-editor" ? <EnvEditor /> : null}
           {tool === "folder-rules" ? <FolderRules onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {tool === "processes" ? <Processes /> : null}
-          {tool === "ai-usage" ? <AiUsage /> : null}
           {tool === "sound-mixer" ? <SoundMixer /> : null}
           {tool === "startup-apps" ? <StartupApps /> : null}
           {tool === "system-optimizer" ? <SystemOptimizer /> : null}

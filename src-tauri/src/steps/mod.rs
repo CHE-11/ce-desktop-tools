@@ -1,4 +1,4 @@
-//! Recorder - Steps: every click, typed field, shortcut, scroll, and window switch becomes a
+//! Steps Recorder: every click, typed field, shortcut, scroll, and window switch becomes a
 //! numbered step with a screenshot and a sentence written from UI Automation.
 //!
 //! The hotkey starts a recording with the saved options and stops a running one. A finished

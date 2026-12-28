@@ -58,7 +58,7 @@ export function StepViewer({ sessionId, steps, index, color, onIndex, onClose, o
 
   useEffect(() => {
     const previous = document.title;
-    document.title = `Step ${number} - Recorder - Steps`;
+    document.title = `Step ${number} - Steps Recorder`;
     return () => {
       document.title = previous;
     };

@@ -163,6 +163,7 @@ pub struct AppSettingsPatch {
     pub sidebar_zoom: Option<u32>,
     #[serde(default)]
     pub sidebar_density: Option<String>,
+    pub hidden_modules: Option<Vec<String>>,
 }
 
 impl Default for AppSettingsPatch {
@@ -173,6 +174,7 @@ impl Default for AppSettingsPatch {
             font_family: None,
             sidebar_zoom: None,
             sidebar_density: None,
+            hidden_modules: None,
         }
     }
 }
@@ -228,8 +230,6 @@ struct PortableFile {
     steps: crate::steps::StepsFile,
     #[serde(default)]
     screen_dimmer: crate::screen_dimmer::ScreenDimmerFile,
-    #[serde(default)]
-    ai_usage: crate::ai_usage::AiUsageFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -340,7 +340,6 @@ impl Default for PortableFile {
             mega_clip: crate::megaclip::MegaClipFile::default(),
             steps: crate::steps::StepsFile::default(),
             screen_dimmer: crate::screen_dimmer::ScreenDimmerFile::default(),
-            ai_usage: crate::ai_usage::AiUsageFile::default(),
         }
     }
 }
@@ -490,6 +489,7 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         && patch.font_family.is_none()
         && patch.sidebar_zoom.is_none()
         && patch.sidebar_density.is_none()
+        && patch.hidden_modules.is_none()
     {
         return Ok(());
     }
@@ -500,6 +500,7 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         let font_family = patch.font_family.as_deref().map(normalize_font_family);
         let sidebar_zoom = patch.sidebar_zoom.map(clamp_zoom);
         let sidebar_density = patch.sidebar_density.as_deref().map(normalize_density);
+        let hidden_modules = patch.hidden_modules.map(normalize_hidden_modules);
         if !loaded.shared {
             if let Some(zoom) = zoom {
                 write_local_value(app, "fontZoom", json!(zoom))?;
@@ -512,6 +513,9 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
             }
             if let Some(sidebar_zoom) = sidebar_zoom {
                 write_local_value(app, "sidebarZoom", json!(sidebar_zoom))?;
+            }
+            if let Some(ids) = hidden_modules {
+                write_local_value(app, "hiddenModules", json!(ids))?;
             }
             if let Some(sidebar_density) = sidebar_density {
                 write_local_value(app, "sidebarDensity", json!(sidebar_density))?;
@@ -531,6 +535,9 @@ pub fn patch_app_settings(app: &AppHandle, patch: AppSettingsPatch) -> Result<()
         }
         if let Some(sidebar_zoom) = sidebar_zoom {
             file.sidebar_zoom = sidebar_zoom;
+        }
+        if let Some(ids) = hidden_modules {
+            file.hidden_modules = ids;
         }
         if let Some(sidebar_density) = &sidebar_density {
             file.sidebar_density = sidebar_density.clone();
@@ -717,10 +724,6 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("screenDimmer")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
-        ai_usage: settings
-            .get("aiUsage")
-            .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -758,7 +761,6 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("megaClip", json!(file.mega_clip));
     store.set("steps", json!(file.steps));
     store.set("screenDimmer", json!(file.screen_dimmer));
-    store.set("aiUsage", json!(file.ai_usage));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -960,7 +962,6 @@ impl PortableFile {
         self.mega_clip.normalize();
         self.steps.normalize();
         self.screen_dimmer.normalize();
-        self.ai_usage.normalize();
     }
 }
 
@@ -1176,24 +1177,6 @@ pub fn save_deep_search(
     Ok(saved)
 }
 
-pub fn load_ai_usage(app: &AppHandle) -> Result<crate::ai_usage::AiUsageFile, String> {
-    with_settings_lock(|| {
-        let mut file = load_locked(app)?.file.ai_usage;
-        file.normalize();
-        Ok(file)
-    })
-}
-
-pub fn save_ai_usage(
-    app: &AppHandle,
-    mut next: crate::ai_usage::AiUsageFile,
-) -> Result<crate::ai_usage::AiUsageFile, String> {
-    next.normalize();
-    let saved = next.clone();
-    save_section(app, move |file| file.ai_usage = next)?;
-    Ok(saved)
-}
-
 pub fn load_terminal(app: &AppHandle) -> Result<TerminalSettings, String> {
     with_settings_lock(|| {
         let mut settings = load_locked(app)?.file.terminal;
@@ -1400,7 +1383,7 @@ fn folder_plan(previous: &str, next: &str, destination_exists: bool) -> FolderPl
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_VAULT_LOCK_MINUTES, DEFAULT_ZOOM, FolderPlan, PortableFile, clamp_zoom,
+        AppSettingsPatch, DEFAULT_VAULT_LOCK_MINUTES, DEFAULT_ZOOM, FolderPlan, PortableFile, clamp_zoom,
         folder_plan, normalize_folder, same_folder, write_portable_file,
     };
 
@@ -1535,7 +1518,6 @@ mod tests {
             loaded.screen_dimmer,
             crate::screen_dimmer::ScreenDimmerFile::default()
         );
-        assert_eq!(loaded.ai_usage, crate::ai_usage::AiUsageFile::default());
         assert!(
             loaded
                 .color_picker
@@ -1579,9 +1561,6 @@ mod tests {
         next.screen_dimmer.enabled = true;
         next.screen_dimmer.master_brightness = 55;
         next.screen_dimmer.master_temperature = 3800;
-        next.ai_usage.live_limits = false;
-        next.ai_usage.refresh_minutes = 15;
-        next.ai_usage.hidden_tools = vec!["grok".into(), " grok ".into(), "copilot".into()];
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1640,13 +1619,6 @@ mod tests {
         assert!(saved.screen_dimmer.enabled);
         assert_eq!(saved.screen_dimmer.master_brightness, 55);
         assert_eq!(saved.screen_dimmer.master_temperature, 3800);
-        assert!(raw.contains("\"aiUsage\""));
-        assert!(!saved.ai_usage.live_limits);
-        assert_eq!(saved.ai_usage.refresh_minutes, 15);
-        assert_eq!(
-            saved.ai_usage.hidden_tools,
-            vec!["grok".to_string(), "copilot".to_string()]
-        );
         let again = saved.clone().normalize();
         assert_eq!(again, saved);
 
@@ -1674,6 +1646,21 @@ mod tests {
         assert_eq!(normalized.vault_lock_minutes, DEFAULT_VAULT_LOCK_MINUTES);
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn sidebar_patch_and_retired_module_settings_are_compatible() {
+        let old: PortableFile = serde_json::from_str(
+            r#"{"aiUsage":{"refreshMinutes":15},"hiddenModules":["clipboard"],"fontZoom":110}"#,
+        )
+        .unwrap();
+        assert_eq!(old.hidden_modules, ["clipboard"]);
+        assert_eq!(old.font_zoom, 110);
+        let patch: AppSettingsPatch = serde_json::from_str(r#"{"hiddenModules":[]}"#).unwrap();
+        assert_eq!(patch.hidden_modules, Some(vec![]));
+        assert!(patch.font_zoom.is_none());
+        let other: AppSettingsPatch = serde_json::from_str(r#"{"fontZoom":110}"#).unwrap();
+        assert!(other.hidden_modules.is_none());
     }
 
     #[test]

@@ -120,7 +120,7 @@ export function StepsRecorder() {
   );
 
   useEffect(() => {
-    document.title = "Recorder - Steps";
+    document.title = "Steps Recorder";
     loadTargets();
     loadLibrary();
     void stepsStatus()
@@ -219,7 +219,7 @@ export function StepsRecorder() {
         <div id="steps-header-row" className="flex items-start justify-between gap-3">
           <div id="steps-heading" className="min-w-0">
             <h1 id="steps-title" className="text-base font-semibold text-zinc-100">
-              Recorder - Steps
+              Steps Recorder
             </h1>
             <p id="steps-summary" className="mt-1 text-sm text-zinc-400">
               Records what you click, type, and open as numbered steps with screenshots, then writes them up for you.
@@ -380,7 +380,7 @@ export function StepsRecorder() {
             </Button>
           </div>
         )}
-        <div id="steps-views" role="tablist" aria-label="Recorder - Steps views" className="flex gap-1">
+        <div id="steps-views" role="tablist" aria-label="Steps Recorder views" className="flex gap-1">
           {(["sessions", "settings"] as const).map((id) => (
             <button
               id={`steps-view-${id}`}

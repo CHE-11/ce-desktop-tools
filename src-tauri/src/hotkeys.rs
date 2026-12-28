@@ -49,7 +49,7 @@ impl HotkeyId {
             HotkeyId::ColorPicker => "Color Picker",
             HotkeyId::Record => "Record",
             HotkeyId::Present => "Present",
-            HotkeyId::Steps => "Recorder - Steps",
+            HotkeyId::Steps => "Steps Recorder",
             HotkeyId::ScreenDimmer => "Screen Dimmer",
         }
     }

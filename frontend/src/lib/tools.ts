@@ -32,7 +32,7 @@ export const TOOLS = [
   { id: "screen-ruler", label: "Screen Ruler", lockable: false },
   { id: "color-picker", label: "Color Picker", lockable: false },
   { id: "record", label: "Record", lockable: false },
-  { id: "steps-recorder", label: "Recorder - Steps", lockable: false },
+  { id: "steps-recorder", label: "Steps Recorder", lockable: false },
   { id: "present", label: "Present", lockable: false },
   { id: "megaclip", label: "MegaClip", lockable: false },
   { id: "screen-dimmer", label: "Screen Dimmer", lockable: false },
@@ -40,7 +40,6 @@ export const TOOLS = [
   { id: "shellex-view", label: "ShellExViewer", lockable: false },
   { id: "symlink-creator", label: "Symlink Creator", lockable: false },
   { id: "env-editor", label: "Environment Editor", lockable: false },
-  { id: "ai-usage", label: "AI Usage", lockable: false },
 ] as const;
 
 export type ToolId = (typeof TOOLS)[number]["id"];

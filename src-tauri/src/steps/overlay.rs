@@ -22,7 +22,7 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
     close(app);
     let window = crate::dev_webview(
         tauri::WebviewWindowBuilder::new(app, CONTROLS, WebviewUrl::App("index.html".into()))
-            .title("Recorder - Steps")
+            .title("Steps Recorder")
             .inner_size(440.0, 56.0)
             .decorations(false)
             .shadow(false)

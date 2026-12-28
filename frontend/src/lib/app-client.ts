@@ -42,6 +42,7 @@ export function patchAppSettings(patch: {
   fontFamily?: string;
   sidebarZoom?: number;
   sidebarDensity?: string;
+  hiddenModules?: string[];
 }) {
   return invoke<void>("patch_app_settings", { patch });
 }
