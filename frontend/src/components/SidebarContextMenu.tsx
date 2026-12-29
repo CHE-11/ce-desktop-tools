@@ -53,6 +53,7 @@ export function SidebarContextMenu({ target, hidden, onToggle, onClose }: Props)
     >
       <button
         id="sidebar-context-visibility"
+        ref={button}
         type="button"
         role="menuitem"
         onBlur={onClose}
