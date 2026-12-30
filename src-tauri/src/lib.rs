@@ -368,7 +368,7 @@ fn mega_sync_running() -> bool {
 
 #[tauri::command]
 fn set_mega_sync_watch(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
-    mega_sync::set(&app, on)
+    mega_sync::set_from_user(&app, on)
 }
 
 #[tauri::command]
@@ -1611,12 +1611,13 @@ pub fn run() {
                 expansion.set_pause_item(pause);
             }
             stay_awake::set_tray_item(awake);
-            // Both start with the process. They are not written to the settings
-            // folder, so a synced copy does not change another machine.
+            // Stay Awake always starts with the process. The MEGA Sync watch does
+            // too, unless the settings file marks this computer's name as not
+            // having MEGA Sync, so a synced copy does not change another machine.
             if let Err(error) = stay_awake::set(app.handle(), true) {
                 eprintln!("ce-desktop-tools Stay Awake did not start: {error}");
             }
-            if let Err(error) = mega_sync::set(app.handle(), true) {
+            if let Err(error) = mega_sync::start_at_launch(app.handle()) {
                 eprintln!("ce-desktop-tools MEGA Sync watch did not start: {error}");
             }
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;

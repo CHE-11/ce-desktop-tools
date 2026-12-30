@@ -51,7 +51,4 @@
 
 "Bump":
   command: "node scripts/bump-version.mjs"
-  group:
-    kind: build
-    isDefault: true
   color: "#c49816"

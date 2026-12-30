@@ -230,6 +230,9 @@ struct PortableFile {
     steps: crate::steps::StepsFile,
     #[serde(default)]
     screen_dimmer: crate::screen_dimmer::ScreenDimmerFile,
+    /// Per-computer MEGA Sync watch state. A bad value falls back to the default.
+    #[serde(default, deserialize_with = "crate::mega_sync::deserialize_file")]
+    mega_sync: crate::mega_sync::MegaSyncFile,
 }
 
 const TERMINAL_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
@@ -340,6 +343,7 @@ impl Default for PortableFile {
             mega_clip: crate::megaclip::MegaClipFile::default(),
             steps: crate::steps::StepsFile::default(),
             screen_dimmer: crate::screen_dimmer::ScreenDimmerFile::default(),
+            mega_sync: crate::mega_sync::MegaSyncFile::default(),
         }
     }
 }
@@ -724,6 +728,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("screenDimmer")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        mega_sync: settings
+            .get("megaSync")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     };
     file.normalize_in_place();
     Ok(file)
@@ -761,6 +769,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("megaClip", json!(file.mega_clip));
     store.set("steps", json!(file.steps));
     store.set("screenDimmer", json!(file.screen_dimmer));
+    store.set("megaSync", json!(file.mega_sync));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
 }
@@ -962,6 +971,7 @@ impl PortableFile {
         self.mega_clip.normalize();
         self.steps.normalize();
         self.screen_dimmer.normalize();
+        self.mega_sync.normalize();
     }
 }
 
@@ -1147,6 +1157,23 @@ pub fn save_clip_cleaner(
     let saved = next.clone();
     save_section(app, move |file| file.clip_cleaner = next)?;
     Ok(saved)
+}
+
+pub fn load_mega_sync(app: &AppHandle) -> Result<crate::mega_sync::MegaSyncFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.mega_sync;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+/// Changes the MEGA Sync section in place, so a list another computer just
+/// synced in is kept.
+pub fn update_mega_sync(
+    app: &AppHandle,
+    apply: impl FnOnce(&mut crate::mega_sync::MegaSyncFile),
+) -> Result<(), String> {
+    save_section(app, move |file| apply(&mut file.mega_sync))
 }
 
 /// Machine-local values in `settings.json` that never go to the portable file.
@@ -1518,6 +1545,7 @@ mod tests {
             loaded.screen_dimmer,
             crate::screen_dimmer::ScreenDimmerFile::default()
         );
+        assert_eq!(loaded.mega_sync, crate::mega_sync::MegaSyncFile::default());
         assert!(
             loaded
                 .color_picker
@@ -1561,6 +1589,7 @@ mod tests {
         next.screen_dimmer.enabled = true;
         next.screen_dimmer.master_brightness = 55;
         next.screen_dimmer.master_temperature = 3800;
+        next.mega_sync.not_installed_on = vec![" WORK ".into(), "work".into(), "HOME".into()];
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
         let saved: PortableFile = super::read_portable_file(&path).unwrap().normalize();
@@ -1619,6 +1648,11 @@ mod tests {
         assert!(saved.screen_dimmer.enabled);
         assert_eq!(saved.screen_dimmer.master_brightness, 55);
         assert_eq!(saved.screen_dimmer.master_temperature, 3800);
+        assert!(raw.contains("\"megaSync\""));
+        assert_eq!(
+            saved.mega_sync.not_installed_on,
+            vec!["WORK".to_string(), "HOME".to_string()]
+        );
         let again = saved.clone().normalize();
         assert_eq!(again, saved);
 
