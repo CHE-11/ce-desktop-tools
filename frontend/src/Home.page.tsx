@@ -57,6 +57,7 @@ import { MegaClip } from "./components/Modules/MegaClip/MegaClip";
 import { Present } from "./components/Modules/Present/Present";
 import { Record } from "./components/Modules/Record/Record";
 import { StepsRecorder } from "./components/Modules/StepsRecorder/StepsRecorder";
+import { VirtualDesktops } from "./components/Modules/VirtualDesktops/VirtualDesktops";
 import { ScreenDimmer } from "./components/Modules/ScreenDimmer/ScreenDimmer";
 import { ShellMenuView } from "./components/Modules/ShellMenuView/ShellMenuView";
 import { ShellExView } from "./components/Modules/ShellExView/ShellExView";
@@ -445,6 +446,7 @@ export function HomePage() {
           {tool === "pantherbar" ? <Pantherbar /> : null}
           {tool === "launcher" ? <Launcher /> : null}
           {tool === "always-on-top" ? <AlwaysOnTop /> : null}
+          {tool === "virtual-desktops" ? <VirtualDesktops /> : null}
           {tool === "screen-ruler" ? <ScreenRuler /> : null}
           {tool === "color-picker" ? <ColorPicker /> : null}
           {tool === "record" ? <Record /> : null}

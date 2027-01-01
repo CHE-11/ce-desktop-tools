@@ -58,7 +58,7 @@ const CATEGORIES: readonly Category[] = [
     label: "Screen & capture",
     summary: "Measure, pick colors, record, and present.",
     accent: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
-    modules: ["always-on-top", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
+    modules: ["always-on-top", "virtual-desktops", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
   },
 ];
 
@@ -93,6 +93,7 @@ const DESCRIPTIONS: Record<ModuleId, string> = {
   "network-firewall": "View and edit the Windows Firewall rules on this computer.",
   "network-devices": "Wi-Fi networks, Bluetooth devices, and computers on this network.",
   "always-on-top": "Pin any window above the others with a shortcut.",
+  "virtual-desktops": "Scroll to switch desktops, and move windows between them with a shortcut or by dragging.",
   "screen-ruler": "Measure pixels anywhere on your screen.",
   "color-picker": "Click anywhere on screen to copy that color.",
   record: "Record a screen, window, or region with your voice and camera.",

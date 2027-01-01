@@ -269,6 +269,11 @@ const TOOLS: &[Entry] = &[
         keywords: "brightness dim monitor display overlay night light warm temperature tint",
     },
     Entry {
+        id: "virtual-desktops",
+        title: "Virtual Desktops",
+        keywords: "workspace switch desktop scroll wheel taskbar move window drag drop task view",
+    },
+    Entry {
         id: "shell-menu-view",
         title: "Shell Menu Viewer",
         keywords: "context menu right click explorer verb shellmenuview disable",

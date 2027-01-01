@@ -230,6 +230,12 @@ struct PortableFile {
     steps: crate::steps::StepsFile,
     #[serde(default)]
     screen_dimmer: crate::screen_dimmer::ScreenDimmerFile,
+    /// A bad value falls back to the default.
+    #[serde(
+        default,
+        deserialize_with = "crate::virtual_desktops::deserialize_file"
+    )]
+    virtual_desktops: crate::virtual_desktops::VirtualDesktopsFile,
     /// Per-computer MEGA Sync watch state. A bad value falls back to the default.
     #[serde(default, deserialize_with = "crate::mega_sync::deserialize_file")]
     mega_sync: crate::mega_sync::MegaSyncFile,
@@ -343,6 +349,7 @@ impl Default for PortableFile {
             mega_clip: crate::megaclip::MegaClipFile::default(),
             steps: crate::steps::StepsFile::default(),
             screen_dimmer: crate::screen_dimmer::ScreenDimmerFile::default(),
+            virtual_desktops: crate::virtual_desktops::VirtualDesktopsFile::default(),
             mega_sync: crate::mega_sync::MegaSyncFile::default(),
         }
     }
@@ -728,6 +735,10 @@ fn read_local(app: &AppHandle) -> Result<PortableFile, String> {
             .get("screenDimmer")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default(),
+        virtual_desktops: settings
+            .get("virtualDesktops")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
         mega_sync: settings
             .get("megaSync")
             .and_then(|value| serde_json::from_value(value).ok())
@@ -769,6 +780,7 @@ fn write_local(app: &AppHandle, file: &PortableFile) -> Result<(), String> {
     store.set("megaClip", json!(file.mega_clip));
     store.set("steps", json!(file.steps));
     store.set("screenDimmer", json!(file.screen_dimmer));
+    store.set("virtualDesktops", json!(file.virtual_desktops));
     store.set("megaSync", json!(file.mega_sync));
     store.set(POINTER_KEY, "");
     store.save().map_err(|error| error.to_string())
@@ -971,6 +983,7 @@ impl PortableFile {
         self.mega_clip.normalize();
         self.steps.normalize();
         self.screen_dimmer.normalize();
+        self.virtual_desktops.normalize();
         self.mega_sync.normalize();
     }
 }
@@ -1102,6 +1115,26 @@ pub fn save_screen_dimmer(
     next.normalize();
     let saved = next.clone();
     save_section(app, move |file| file.screen_dimmer = next)?;
+    Ok(saved)
+}
+
+pub fn load_virtual_desktops(
+    app: &AppHandle,
+) -> Result<crate::virtual_desktops::VirtualDesktopsFile, String> {
+    with_settings_lock(|| {
+        let mut file = load_locked(app)?.file.virtual_desktops;
+        file.normalize();
+        Ok(file)
+    })
+}
+
+pub fn save_virtual_desktops(
+    app: &AppHandle,
+    mut next: crate::virtual_desktops::VirtualDesktopsFile,
+) -> Result<crate::virtual_desktops::VirtualDesktopsFile, String> {
+    next.normalize();
+    let saved = next.clone();
+    save_section(app, move |file| file.virtual_desktops = next)?;
     Ok(saved)
 }
 
@@ -1545,6 +1578,10 @@ mod tests {
             loaded.screen_dimmer,
             crate::screen_dimmer::ScreenDimmerFile::default()
         );
+        assert_eq!(
+            loaded.virtual_desktops,
+            crate::virtual_desktops::VirtualDesktopsFile::default()
+        );
         assert_eq!(loaded.mega_sync, crate::mega_sync::MegaSyncFile::default());
         assert!(
             loaded
@@ -1589,6 +1626,10 @@ mod tests {
         next.screen_dimmer.enabled = true;
         next.screen_dimmer.master_brightness = 55;
         next.screen_dimmer.master_temperature = 3800;
+        next.virtual_desktops.reverse_scroll = true;
+        next.virtual_desktops.taskbar_scroll = false;
+        next.virtual_desktops.drag_edge = "left".into();
+        next.virtual_desktops.drag_position = 20;
         next.mega_sync.not_installed_on = vec![" WORK ".into(), "work".into(), "HOME".into()];
         next.normalize_in_place();
         write_portable_file(&path, &next).unwrap();
@@ -1648,6 +1689,11 @@ mod tests {
         assert!(saved.screen_dimmer.enabled);
         assert_eq!(saved.screen_dimmer.master_brightness, 55);
         assert_eq!(saved.screen_dimmer.master_temperature, 3800);
+        assert!(raw.contains("\"virtualDesktops\""));
+        assert!(saved.virtual_desktops.reverse_scroll);
+        assert!(!saved.virtual_desktops.taskbar_scroll);
+        assert_eq!(saved.virtual_desktops.drag_edge, "left");
+        assert_eq!(saved.virtual_desktops.drag_position, 20);
         assert!(raw.contains("\"megaSync\""));
         assert_eq!(
             saved.mega_sync.not_installed_on,

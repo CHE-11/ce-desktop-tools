@@ -42,7 +42,7 @@ const MODULE_GROUPS: readonly ModuleGroup[] = [
   {
     id: "screen",
     label: "Screen & capture",
-    modules: ["always-on-top", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
+    modules: ["always-on-top", "virtual-desktops", "screen-dimmer", "screen-ruler", "color-picker", "record", "steps-recorder", "present"],
   },
 ];
 

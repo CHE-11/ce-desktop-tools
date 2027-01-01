@@ -29,6 +29,7 @@ export const TOOLS = [
   { id: "file-associations", label: "File Associations", lockable: false },
   { id: "terminal", label: "Terminal", lockable: false },
   { id: "always-on-top", label: "Always On Top", lockable: false },
+  { id: "virtual-desktops", label: "Virtual Desktops", lockable: false },
   { id: "screen-ruler", label: "Screen Ruler", lockable: false },
   { id: "color-picker", label: "Color Picker", lockable: false },
   { id: "record", label: "Record", lockable: false },

@@ -22,9 +22,11 @@ pub enum HotkeyId {
     Present = 5,
     Steps = 6,
     ScreenDimmer = 7,
+    MoveToPreviousDesktop = 8,
+    MoveToNextDesktop = 9,
 }
 
-const COUNT: usize = 8;
+const COUNT: usize = 10;
 const ALL: [HotkeyId; COUNT] = [
     HotkeyId::Launcher,
     HotkeyId::AlwaysOnTop,
@@ -34,6 +36,8 @@ const ALL: [HotkeyId; COUNT] = [
     HotkeyId::Present,
     HotkeyId::Steps,
     HotkeyId::ScreenDimmer,
+    HotkeyId::MoveToPreviousDesktop,
+    HotkeyId::MoveToNextDesktop,
 ];
 
 impl HotkeyId {
@@ -51,6 +55,8 @@ impl HotkeyId {
             HotkeyId::Present => "Present",
             HotkeyId::Steps => "Steps Recorder",
             HotkeyId::ScreenDimmer => "Screen Dimmer",
+            HotkeyId::MoveToPreviousDesktop => "Move to previous desktop",
+            HotkeyId::MoveToNextDesktop => "Move to next desktop",
         }
     }
 }
@@ -169,6 +175,12 @@ fn dispatch(app: &AppHandle, id: HotkeyId) {
         HotkeyId::Present => crate::present::hotkey(app),
         HotkeyId::Steps => crate::steps::hotkey(app),
         HotkeyId::ScreenDimmer => crate::screen_dimmer::hotkey(app),
+        HotkeyId::MoveToPreviousDesktop => {
+            crate::virtual_desktops::hotkey(crate::virtual_desktops::Direction::Previous)
+        }
+        HotkeyId::MoveToNextDesktop => {
+            crate::virtual_desktops::hotkey(crate::virtual_desktops::Direction::Next)
+        }
     }
 }
 
@@ -375,7 +387,7 @@ pub(crate) fn foreground_is_ours() -> bool {
 }
 
 #[cfg(windows)]
-fn tap_mask_key() {
+pub(crate) fn tap_mask_key() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
         VIRTUAL_KEY,

@@ -15,6 +15,8 @@ pub struct Rect {
 /// The monitor under a point, with its effective DPI.
 #[derive(Clone, Copy, Debug)]
 pub struct Monitor {
+    /// The whole monitor, taskbar included.
+    pub bounds: Rect,
     pub work: Rect,
     pub dpi: u32,
 }
@@ -182,6 +184,7 @@ mod native {
             let mut dpi_y = 96u32;
             let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
             Monitor {
+                bounds: rect_of(info.rcMonitor),
                 work: rect_of(info.rcWork),
                 dpi: dpi_x.max(96),
             }

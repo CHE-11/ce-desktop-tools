@@ -54,6 +54,7 @@ mod taskbar;
 mod terminal;
 mod update;
 mod vault_crypto;
+mod virtual_desktops;
 mod webview_rest;
 mod window_pin;
 
@@ -149,6 +150,7 @@ fn save_app_settings(
     if let Some(dimmer) = app.try_state::<screen_dimmer::ScreenDimmer>() {
         dimmer.reload();
     }
+    virtual_desktops::reload(&app);
     Ok(saved)
 }
 
@@ -1241,6 +1243,21 @@ async fn network_devices_check() -> Result<network_devices::NetworkCheck, String
 }
 
 #[tauri::command]
+async fn virtual_desktops_state() -> Result<virtual_desktops::VirtualDesktopsState, String> {
+    tauri::async_runtime::spawn_blocking(virtual_desktops::refresh)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn virtual_desktops_save(
+    app: tauri::AppHandle,
+    settings: virtual_desktops::VirtualDesktopsFile,
+) -> Result<virtual_desktops::VirtualDesktopsState, String> {
+    virtual_desktops::save(&app, settings)
+}
+
+#[tauri::command]
 fn screen_dimmer_state(
     dimmer: tauri::State<'_, screen_dimmer::ScreenDimmer>,
 ) -> screen_dimmer::ScreenDimmerState {
@@ -1679,6 +1696,7 @@ pub fn run() {
             app.manage(launcher::Launcher::start(app.handle().clone()));
             app.manage(always_on_top::AlwaysOnTop::start(app.handle().clone()));
             app.manage(screen_dimmer::ScreenDimmer::start(app.handle().clone()));
+            virtual_desktops::start(app.handle());
             app.manage(screen_ruler::ScreenRuler::start(app.handle().clone()));
             app.manage(color_picker::ColorPicker::start(app.handle().clone()));
             app.manage(record::Record::start(app.handle().clone()));
@@ -1979,6 +1997,8 @@ pub fn run() {
             screen_dimmer_toggle,
             screen_dimmer_reset,
             screen_dimmer_refresh,
+            virtual_desktops_state,
+            virtual_desktops_save,
             shell_menu_list,
             shell_menu_set_enabled,
             shell_menu_set_extended,

@@ -75,6 +75,7 @@ From **Home**, you can search for a module by name or by what it does, browse th
 | Module | What it does |
 | --- | --- |
 | Always On Top | Pin a window above the others with a keyboard shortcut. |
+| Virtual Desktops | Scroll on the taskbar, or hold Win and scroll anywhere, to switch desktops. Move a window to another one with a shortcut, or drag it to the screen edge and drop it on a menu of your desktops. |
 | Screen Dimmer | Dim your monitors or give them a warmer tint while you work. |
 | Screen Ruler | Measure the distance between points on your screen in pixels. |
 | Color Picker | Click anywhere on the screen to copy the color under the pointer. |
